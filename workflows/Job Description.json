@@ -1,0 +1,502 @@
+{
+  "name": "Job Description",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "3c8f2493-9a2c-4cf8-add0-47c482a07ef6",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "8a5df6a6-e727-41b2-aa13-0971bcba1c75",
+              "name": "=Feed",
+              "value": "[\"https://weworkremotely.com/remote-jobs.rss\", \"https://weworkremotely.com/categories/remote-programming-jobs.rss\"]",
+              "type": "array"
+            },
+            {
+              "id": "87aef5a4-4c35-4576-b90f-1ae80cfa4c08",
+              "name": "skills",
+              "value": "[\"ai\", \"machine learning\", \"n8n\", \"automation\", \"flutter\", \"frontend\", \"backend\", \"data\"]",
+              "type": "array"
+            },
+            {
+              "id": "7e247c49-5042-4791-a0f7-2c683118ffb9",
+              "name": "MaxJobs",
+              "value": 10,
+              "type": "string"
+            },
+            {
+              "id": "4d0b4d47-4029-47fa-892d-a3b7952d2a16",
+              "name": "SendTo",
+              "value": "georgemedhat848@gmail.com",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "fc36d73d-6add-44d6-89b1-e22dcdc83cb0",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "Feed",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        448,
+        0
+      ],
+      "id": "6391775d-4f9f-4f4a-bf7d-6f9ef6f89fe7",
+      "name": "Split Out"
+    },
+    {
+      "parameters": {
+        "authentication": "webhook",
+        "content": "={{ '🔥 **' + $json.Jobs.length + ' New Jobs Matching Your Skills!**\\n' + $json.Jobs.map((j, i) => '**' + (i + 1) + '. ' + j.title + '**\\n🏷️ Skill: `' + j.matchedSkill + '`\\n📅 ' + new Date(j.PublishDate).toISOString().slice(0,10) + '\\n🔗 <' + j.Link + '>').join('\\n\\n') }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        2112,
+        112
+      ],
+      "id": "bf538cf1-88e8-4a76-9424-a1563fb7186b",
+      "name": "Discord",
+      "webhookId": "b5d98973-a4e3-4c12-9457-e1d28e88fe42",
+      "credentials": {
+        "discordWebhookApi": {
+          "id": "R11GsrqZvpnUffJX",
+          "name": "Discord Webhook account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.Feed }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        704,
+        0
+      ],
+      "id": "d78200d6-51e7-463c-a24c-22f267d7bab5",
+      "name": "RSS Read"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "5fad4c72-c172-46bf-8679-9c540e3afff4",
+              "leftValue": "={{ $json.matchedSkill }}",
+              "rightValue": "=",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": "={{ false }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.3,
+      "position": [
+        1168,
+        0
+      ],
+      "id": "e7e9afcc-e101-4209-9249-96c1fb5e8bcf",
+      "name": "Filter"
+    },
+    {
+      "parameters": {
+        "sortFieldsUi": {
+          "sortField": [
+            {
+              "fieldName": "PublishDate",
+              "order": "descending"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.sort",
+      "typeVersion": 1,
+      "position": [
+        1392,
+        0
+      ],
+      "id": "25177715-87e5-4382-bf8c-b4d6a8b17461",
+      "name": "Sort"
+    },
+    {
+      "parameters": {
+        "maxItems": "={{ $('Edit Fields').item.json.MaxJobs }}"
+      },
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        1616,
+        0
+      ],
+      "id": "36798e00-1d19-4623-898f-2c6a61c508a3",
+      "name": "Limit"
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "Jobs",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        1840,
+        0
+      ],
+      "id": "ba2b3a68-2ed6-43e8-b1cd-2a9c44988bdb",
+      "name": "Aggregate"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Edit Fields').item.json.SendTo }}",
+        "subject": "={{ $json.Jobs.length + ' New Remote Jobs Matching Your Skills!' }}",
+        "message": "=<div style=\"background:#f3f4f6;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;\">   <table align=\"center\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:640px;margin:auto;\">     <tr>       <td style=\"background:#111827;border-radius:12px 12px 0 0;padding:24px;text-align:center;\">         <div style=\"color:#f97316;font-size:13px;font-weight:bold;letter-spacing:2px;\">JOB ALERT</div>         <div style=\"color:#ffffff;font-size:22px;font-weight:bold;margin-top:6px;\">{{ $json.Jobs.length }} Jobs Matched Your Skills</div>       </td>     </tr>     <tr>       <td style=\"background:#f3f4f6;padding:16px 0 0;\">         {{ $json.Jobs.map((j, i) => `         <table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#ffffff;border:1px solid #e5e7eb;border-left:5px solid #f97316;border-radius:10px;margin-bottom:14px;\">           <tr>             <td width=\"56\" valign=\"top\" style=\"padding:16px 0 16px 16px;\">               <div style=\"background:#f97316;color:#ffffff;font-weight:bold;font-size:15px;border-radius:50%;width:34px;height:34px;line-height:34px;text-align:center;\">${i + 1}</div>             </td>             <td style=\"padding:16px 16px 16px 8px;\">               <div style=\"font-size:16px;font-weight:bold;color:#111827;line-height:1.4;\">${j.title}</div>               <div style=\"margin:10px 0;\">                 <span style=\"background:#fff7ed;color:#c2410c;border:1px solid #fed7aa;border-radius:999px;padding:3px 12px;font-size:12px;font-weight:bold;\">${j.matchedSkill}</span>                 <span style=\"color:#6b7280;font-size:12px;margin-left:8px;\">${new Date(j.PublishDate).toISOString().slice(0,10)}</span>               </div>               <a href=\"${j.Link}\" style=\"display:inline-block;background:#111827;color:#ffffff;text-decoration:none;padding:9px 18px;border-radius:6px;font-size:13px;font-weight:bold;\">View Job →</a>             </td>           </tr>         </table>`).join('') }}       </td>     </tr>     <tr>       <td style=\"background:#e5e7eb;border-radius:0 0 12px 12px;padding:14px;text-align:center;color:#6b7280;font-size:12px;\">         Sent automatically by your n8n workflow       </td>     </tr>   </table> </div>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2112,
+        -64
+      ],
+      "id": "70fddf41-526a-470a-b2f5-6f72ee78f65e",
+      "name": "Send a message",
+      "webhookId": "badb8bc6-58af-47d6-aae2-c7b0815da0ac",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "5WKMUXR7l4pes7IW",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "this node to put email to send new job add skills to make a match max job you need today",
+        "height": 128,
+        "width": 160
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        192,
+        160
+      ],
+      "typeVersion": 1,
+      "id": "24d5a3fa-89a8-4fd4-94ae-e720ba6d09d5",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "this is contrast to aggregate node this make each array \"array ha array\" to be separated each link in one output ",
+        "height": 128,
+        "width": 192,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        400,
+        160
+      ],
+      "typeVersion": 1,
+      "id": "e3413059-387d-4bd9-919d-b5e3914f69fb",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "RSS node like HTTPS request but it make request to platforms that u have access her data without any authentcations in this site",
+        "height": 144,
+        "width": 176,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        672,
+        160
+      ],
+      "typeVersion": 1,
+      "id": "4020255b-cd52-47a6-8b73-6c7d4a84332b",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "87f3ecb6-2407-42f0-bcda-3b33c437784b",
+              "name": "title",
+              "value": "={{ $json.title }}",
+              "type": "string"
+            },
+            {
+              "id": "bb8b5daf-7e97-48d7-a284-0dd97fdcbb22",
+              "name": "PublishDate",
+              "value": "={{ $json.isoDate }}",
+              "type": "string"
+            },
+            {
+              "id": "4bc1aa75-185b-47f4-b226-a9dc98565e19",
+              "name": "Link",
+              "value": "={{ $json.link }}",
+              "type": "string"
+            },
+            {
+              "id": "a754c09d-fb91-4c83-b1a4-70fe1aa4ac3b",
+              "name": "matchedSkill",
+              "value": "={{ $('Edit Fields').first().json.skills.filter(s => new RegExp(s.length <= 3 ? '\\\\b' + s + '\\\\b' : s, 'i').test($json.title)).join(', ') }}",
+              "type": "string"
+            },
+            {
+              "id": "13fa4e7b-b8b8-4fd2-a86b-112150392571",
+              "name": "DaysAgo",
+              "value": "={{ Math.round($now.startOf('day').diff(DateTime.fromRFC2822($json.pubDate).startOf('day'), 'days').days) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        944,
+        0
+      ],
+      "id": "9d9bdb2d-119f-4311-9fc5-3bc87eb297e0",
+      "name": "Filter jobs title, publish date, link application"
+    },
+    {
+      "parameters": {
+        "content": "this node to make a filter with specific thing like matchskills not empty ya3ni lw match skill epty mat5odha4 w hat al ba2y akml processesing",
+        "width": 192,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1120,
+        160
+      ],
+      "typeVersion": 1,
+      "id": "23aecb56-d874-480e-beac-318c188e5c0e",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "this node use to make a sorting any thing like date today to less than like yesterday or before yesterday ETC...",
+        "width": 192,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1360,
+        160
+      ],
+      "typeVersion": 1,
+      "id": "0359c97d-fe22-453e-a204-e7d63eeea438",
+      "name": "Sticky Note4"
+    },
+    {
+      "parameters": {
+        "content": "Limit node is different filter node, this no conditions to put just number of jobs or number you need to be output ",
+        "width": 192,
+        "color": 2
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1568,
+        160
+      ],
+      "typeVersion": 1,
+      "id": "79f14cd8-d1b4-40f6-b1af-89330ca40262",
+      "name": "Sticky Note5"
+    },
+    {
+      "parameters": {
+        "content": "aggregate node combine all output to one single output to make a one process not loop for each job ",
+        "width": 160
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1808,
+        160
+      ],
+      "typeVersion": 1,
+      "id": "34a50634-ac64-4ac7-9aa6-6ff6eb53e2e6",
+      "name": "Sticky Note6"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Split Out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out": {
+      "main": [
+        [
+          {
+            "node": "RSS Read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RSS Read": {
+      "main": [
+        [
+          {
+            "node": "Filter jobs title, publish date, link application",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter": {
+      "main": [
+        [
+          {
+            "node": "Sort",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sort": {
+      "main": [
+        [
+          {
+            "node": "Limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limit": {
+      "main": [
+        [
+          {
+            "node": "Aggregate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Discord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter jobs title, publish date, link application": {
+      "main": [
+        [
+          {
+            "node": "Filter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "timezone": "Africa/Cairo",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "805c4435-8433-4d3c-a40f-65be6daf70af",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a73628687701db26040fc1990b8498a2cca0540e0ab4d8d462efaa1c45579900"
+  },
+  "nodeGroups": [],
+  "id": "hEMuonqjXR5gAdR5",
+  "tags": []
+}
