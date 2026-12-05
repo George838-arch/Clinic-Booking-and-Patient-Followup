@@ -1,0 +1,805 @@
+{
+  "name": "M3 - Doctor Availability",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "\n// Module 3 input = Module 2 output item. Everything is read dynamically.\nconst item = $input.first().json;\nconst str = v => (v === undefined || v === null) ? '' : String(v).trim();\nconst data = (item.data && typeof item.data === 'object') ? item.data : {};\nconst timezone = str(item.timezone) || 'Africa/Cairo';\n\nconst doctor_name = str(item.doctor_name || item['Doctor Name'] || data['Doctor Name']);\nconst doctor_id = str(item.doctor_id);\nconst preferred_date = str(item.preferred_date || item.Date || data.Date);\nlet preferred_time = str(item.preferred_time || item.Time || data.Time);\n\nconst errors = [];\nif (!doctor_name && !doctor_id) errors.push('doctor_name is required');\n\nif (!/^\\d{4}-\\d{2}-\\d{2}$/.test(preferred_date)) {\n  errors.push('preferred_date must be YYYY-MM-DD');\n} else {\n  const d = DateTime.fromISO(preferred_date, { zone: timezone });\n  if (!d.isValid) errors.push('preferred_date is not a valid date');\n  else if (d.startOf('day') < DateTime.now().setZone(timezone).startOf('day')) errors.push('preferred_date is in the past');\n}\n\nif (preferred_time) {\n  if (!/^([01]?\\d|2[0-3]):[0-5]\\d$/.test(preferred_time)) errors.push('preferred_time must be HH:mm');\n  else preferred_time = preferred_time.padStart(5, '0');\n}\n\n// patient_status DUPLICATE = existing patient (fine). Only an explicit is_valid=false blocks.\nif (item.is_valid === false) errors.push('Module 2 marked the request as invalid (is_valid=false)');\n\nreturn [{ json: {\n  request: { ...item, doctor_name, doctor_id, preferred_date, preferred_time },\n  timezone,\n  module3_validation_errors: errors,\n  proceed: errors.length === 0,\n  status: errors.length === 0 ? 'OK' : 'INVALID_INPUT'\n}}];\n"
+      },
+      "id": "e6160756-ef8d-4648-acf2-b89d796091a1",
+      "name": "Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "0838a7d7-e054-4db2-9937-9545f47455a9",
+              "leftValue": "={{ $json.proceed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "21662e3b-30a5-4cb5-ac40-2586658b2a9d",
+      "name": "Input Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        520,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 775169200,
+          "mode": "list",
+          "cachedResultName": "Doctor",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo/edit#gid=775169200"
+        },
+        "options": {}
+      },
+      "id": "38543791-f9f8-4f8f-8801-5a7aeb8690a9",
+      "name": "Get Doctors",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        780,
+        0
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rCB8rKdefIh4bsA9",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst ctx = $('Validate Input').first().json;\nconst req = ctx.request;\nconst rows = $input.all().map(i => i.json).filter(r => r && r.Doctor_ID);\nif (rows.length === 0) throw new Error('Doctors sheet returned no rows');\n\nconst norm = v => String(v ?? '').trim().toLowerCase()\n  .replace(/[ً-ٰٟـ]/g, '')\n  .replace(/^(?:دكتور[ةه]?|الدكتور[ةه]?|د\\s*\\.|د\\s+|dr\\.?\\s*)\\s*/i, '')\n  .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')\n  .replace(/\\s+/g, ' ').trim();\nconst isActive = v => ['active', 'available', 'نشط', 'متاح', '1', 'true', 'yes'].includes(String(v ?? '').trim().toLowerCase());\n\nlet matches = [];\nif (req.doctor_id) matches = rows.filter(d => String(d.Doctor_ID).trim() === req.doctor_id);\nelse if (req.doctor_name) matches = rows.filter(d => norm(d.Doctor_Name) === norm(req.doctor_name));\n\nconst active = matches.filter(d => isActive(d.Status));\nlet status = 'OK', doctor = null;\nif (matches.length === 0) status = 'DOCTOR_NOT_FOUND';\nelse if (active.length === 0) status = 'DOCTOR_INACTIVE';\nelse if (active.length > 1) status = 'MULTIPLE_DOCTORS';\nelse doctor = {\n  Doctor_ID: String(active[0].Doctor_ID).trim(),\n  Doctor_Name: String(active[0].Doctor_Name || '').trim(),\n  Specialty: String(active[0].Specialty || '').trim(),\n  Email: String(active[0].Email || '').trim()\n};\n\nreturn [{ json: {\n  ...ctx,\n  doctor,\n  doctor_options: active.map(d => ({ Doctor_ID: String(d.Doctor_ID).trim(), Doctor_Name: String(d.Doctor_Name || '').trim(), Specialty: String(d.Specialty || '').trim() })),\n  proceed: status === 'OK',\n  status\n}}];\n"
+      },
+      "id": "c17187a6-6b55-4075-8fd8-afb09f2a87cc",
+      "name": "Match Doctor",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "9ee49083-078b-4190-b105-eefcc2837ffb",
+              "leftValue": "={{ $json.proceed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5de4ac82-ef45-4c58-865d-e8e47766a8df",
+      "name": "Doctor Active?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1300,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1130268533,
+          "mode": "list",
+          "cachedResultName": "Doctor shcheduling",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo/edit#gid=1130268533"
+        },
+        "options": {}
+      },
+      "id": "92e3dd9c-e89c-4bc1-a5bc-0e92c82c2bd2",
+      "name": "Get Working Hours",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1560,
+        0
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rCB8rKdefIh4bsA9",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nfunction toMinutes(v, label) {\n  if (typeof v === 'number') {\n    if (v < 0 || v > 1) throw new Error('Invalid time value for ' + label + ': ' + v);\n    return Math.round(v * 1440);\n  }\n  const t = String(v ?? '').trim();\n  if (/^(0?\\.\\d+|1(\\.0+)?)$/.test(t)) return Math.round(Number(t) * 1440);\n  const m = t.match(/^(\\d{1,2}):(\\d{2})(?::\\d{2})?\\s*([AaPp][Mm])?$/);\n  if (!m) throw new Error('Invalid time for ' + label + ': \"' + t + '\"');\n  let h = Number(m[1]); const mi = Number(m[2]); const ap = m[3] ? m[3].toLowerCase() : '';\n  if (ap) {\n    if (h < 1 || h > 12) throw new Error('Invalid time for ' + label + ': \"' + t + '\"');\n    if (ap === 'pm' && h < 12) h += 12;\n    if (ap === 'am' && h === 12) h = 0;\n  }\n  if (h > 23 || mi > 59) throw new Error('Invalid time for ' + label + ': \"' + t + '\"');\n  return h * 60 + mi;\n}\n\nconst ctx = $('Match Doctor').first().json;\nconst { request, timezone, doctor } = ctx;\nconst rows = $input.all().map(i => i.json).filter(r => r && r.Doctor_ID);\nif (rows.length === 0) throw new Error('Doctor scheduling sheet returned no rows');\n\nconst day = DateTime.fromISO(request.preferred_date, { zone: timezone });\nif (!day.isValid) throw new Error('Invalid preferred_date');\n\nconst norm = v => String(v ?? '').trim().toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\\s+/g, '');\nconst dayNames = {\n  1: ['الاثنين', 'الاتنين', 'monday', 'mon'],\n  2: ['الثلاثاء', 'التلات', 'tuesday', 'tue'],\n  3: ['الاربعاء', 'wednesday', 'wed'],\n  4: ['الخميس', 'thursday', 'thu'],\n  5: ['الجمعة', 'friday', 'fri'],\n  6: ['السبت', 'saturday', 'sat'],\n  7: ['الاحد', 'sunday', 'sun']\n};\nconst keys = dayNames[day.weekday].map(norm);\nconst requested_day = dayNames[day.weekday][0];\n\nconst schedules = rows.filter(r =>\n  String(r.Doctor_ID).trim() === doctor.Doctor_ID &&\n  String(r.Day ?? '').split(/[,،;|\\/]+/).map(norm).some(x => keys.includes(x))\n);\n\nconst now = DateTime.now().setZone(timezone);\nconst map = new Map();\nlet capacity = null;\n\nfor (const s of schedules) {\n  const start = toMinutes(s.Start_Time, 'Start_Time');\n  const end = toMinutes(s.End_Time, 'End_Time');\n  const dur = Number(s.Slot_Duration_Min);\n  if (!Number.isInteger(dur) || dur <= 0 || start >= end) {\n    throw new Error('Invalid working schedule row ' + (s.Schedule_ID || ''));\n  }\n  const cap = Number(s['Number of patient '] ?? s['Number of patient']);\n  if (cap > 0) capacity = cap;\n\n  for (let m = start; m + dur <= end; m += dur) {\n    const st = day.set({ hour: Math.floor(m / 60), minute: m % 60, second: 0, millisecond: 0 });\n    if (st <= now) continue; // already started / past\n    const en = st.plus({ minutes: dur });\n    map.set(m, {\n      start: st.toISO(), end: en.toISO(),\n      time: st.toFormat('HH:mm'), end_time: en.toFormat('HH:mm'),\n      label: st.toFormat('HH:mm') + ' - ' + en.toFormat('HH:mm'),\n      duration_minutes: dur, schedule_id: s.Schedule_ID || '',\n      start_min: m, end_min: m + dur\n    });\n  }\n}\n\nconst candidate_slots = [...map.values()].sort((a, b) => a.start_min - b.start_min);\nreturn [{ json: {\n  ...ctx,\n  requested_day,\n  daily_capacity: capacity,\n  slot_duration_minutes: candidate_slots.length ? candidate_slots[0].duration_minutes : null,\n  candidate_slots,\n  proceed: candidate_slots.length > 0,\n  status: candidate_slots.length > 0 ? 'OK' : 'NO_WORKING_SLOTS'\n}}];\n"
+      },
+      "id": "9f36d89c-d1cc-4c53-84d0-b2d5e81fbb38",
+      "name": "Generate Slots",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "c4a43e2f-63d1-4f5a-9ec0-5b641c0e1351",
+              "leftValue": "={{ $json.proceed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c09b29d7-d7e9-4892-84fc-73fd991973e3",
+      "name": "Working Slots Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2080,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 572528769,
+          "mode": "list",
+          "cachedResultName": "Schedule cacelation",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo/edit#gid=572528769"
+        },
+        "options": {}
+      },
+      "id": "761700bb-ad30-4e53-af28-8481f8613b20",
+      "name": "Get Exceptions",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2340,
+        0
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rCB8rKdefIh4bsA9",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nfunction toMinutes(v, label) {\n  if (typeof v === 'number') {\n    if (v < 0 || v > 1) throw new Error('Invalid time value for ' + label + ': ' + v);\n    return Math.round(v * 1440);\n  }\n  const t = String(v ?? '').trim();\n  if (/^(0?\\.\\d+|1(\\.0+)?)$/.test(t)) return Math.round(Number(t) * 1440);\n  const m = t.match(/^(\\d{1,2}):(\\d{2})(?::\\d{2})?\\s*([AaPp][Mm])?$/);\n  if (!m) throw new Error('Invalid time for ' + label + ': \"' + t + '\"');\n  let h = Number(m[1]); const mi = Number(m[2]); const ap = m[3] ? m[3].toLowerCase() : '';\n  if (ap) {\n    if (h < 1 || h > 12) throw new Error('Invalid time for ' + label + ': \"' + t + '\"');\n    if (ap === 'pm' && h < 12) h += 12;\n    if (ap === 'am' && h === 12) h = 0;\n  }\n  if (h > 23 || mi > 59) throw new Error('Invalid time for ' + label + ': \"' + t + '\"');\n  return h * 60 + mi;\n}\n\nconst ctx = $('Generate Slots').first().json;\nconst { request, timezone, doctor } = ctx;\nconst rows = $input.all().map(i => i.json).filter(r => r && r.Doctor_ID);\n\nfunction normDate(v) {\n  if (typeof v === 'number') {\n    return DateTime.fromISO('1899-12-30', { zone: 'utc' }).plus({ days: Math.floor(v) }).toISODate();\n  }\n  const t = String(v ?? '').trim();\n  let d = DateTime.fromISO(t, { zone: timezone });\n  if (!d.isValid) d = DateTime.fromFormat(t, 'M/d/yyyy', { zone: timezone });\n  if (!d.isValid) d = DateTime.fromFormat(t, 'd/M/yyyy', { zone: timezone });\n  if (!d.isValid) throw new Error('Invalid date: \"' + t + '\"');\n  return d.toISODate();\n}\n\n// An exception blocks time unless it is explicitly inactive/rejected. Blank times = whole day.\nconst notBlocking = ['rejected', 'inactive', 'revoked', 'deleted', 'removed', 'declined'];\nconst blocks = rows\n  .filter(r => String(r.Doctor_ID).trim() === doctor.Doctor_ID)\n  .filter(r => normDate(r.Date) === request.preferred_date)\n  .filter(r => !notBlocking.includes(String(r.Status ?? '').trim().toLowerCase()))\n  .map(r => {\n    const hasS = String(r.Start_Time ?? '').trim() !== '';\n    const hasE = String(r.End_Time ?? '').trim() !== '';\n    if (hasS !== hasE) throw new Error('Exception row has only one of Start_Time/End_Time');\n    const s = hasS ? toMinutes(r.Start_Time, 'exception Start_Time') : 0;\n    const e = hasE ? toMinutes(r.End_Time, 'exception End_Time') : 1440;\n    if (e <= s) throw new Error('Invalid exception interval');\n    return { s, e };\n  });\n\nconst remaining = ctx.candidate_slots.filter(sl => !blocks.some(b => sl.start_min < b.e && sl.end_min > b.s));\nreturn [{ json: {\n  ...ctx,\n  exceptions_count: blocks.length,\n  slots_after_exceptions: remaining,\n  proceed: remaining.length > 0,\n  status: remaining.length > 0 ? 'OK' : 'NO_SLOTS_AFTER_EXCEPTIONS'\n}}];\n"
+      },
+      "id": "d9bf2aeb-f635-465c-a4f4-1938b1c514a5",
+      "name": "Remove Exceptions",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2600,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "c823c582-385f-4a25-8476-5f207b17c65e",
+              "leftValue": "={{ $json.proceed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d76294ff-6b35-4e6e-b277-c5e0aa833f09",
+      "name": "Slots After Exceptions?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2860,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1435522535,
+          "mode": "list",
+          "cachedResultName": "Appoitment",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo/edit#gid=1435522535"
+        },
+        "options": {}
+      },
+      "id": "5049a6bb-b248-4881-b80a-7333d3c4c853",
+      "name": "Get Appointments",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3120,
+        0
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rCB8rKdefIh4bsA9",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nfunction toMinutes(v, label) {\n  if (typeof v === 'number') {\n    if (v < 0 || v > 1) throw new Error('Invalid time value for ' + label + ': ' + v);\n    return Math.round(v * 1440);\n  }\n  const t = String(v ?? '').trim();\n  if (/^(0?\\.\\d+|1(\\.0+)?)$/.test(t)) return Math.round(Number(t) * 1440);\n  const m = t.match(/^(\\d{1,2}):(\\d{2})(?::\\d{2})?\\s*([AaPp][Mm])?$/);\n  if (!m) throw new Error('Invalid time for ' + label + ': \"' + t + '\"');\n  let h = Number(m[1]); const mi = Number(m[2]); const ap = m[3] ? m[3].toLowerCase() : '';\n  if (ap) {\n    if (h < 1 || h > 12) throw new Error('Invalid time for ' + label + ': \"' + t + '\"');\n    if (ap === 'pm' && h < 12) h += 12;\n    if (ap === 'am' && h === 12) h = 0;\n  }\n  if (h > 23 || mi > 59) throw new Error('Invalid time for ' + label + ': \"' + t + '\"');\n  return h * 60 + mi;\n}\n\nconst ctx = $('Remove Exceptions').first().json;\nconst { request, timezone, doctor } = ctx;\nconst rows = $input.all().map(i => i.json).filter(r => r && (r.Appointment_ID || r.Doctor_ID));\n\nfunction normDate(v) {\n  if (typeof v === 'number') {\n    return DateTime.fromISO('1899-12-30', { zone: 'utc' }).plus({ days: Math.floor(v) }).toISODate();\n  }\n  const t = String(v ?? '').trim();\n  let d = DateTime.fromISO(t, { zone: timezone });\n  if (!d.isValid) d = DateTime.fromFormat(t, 'M/d/yyyy', { zone: timezone });\n  if (!d.isValid) d = DateTime.fromFormat(t, 'd/M/yyyy', { zone: timezone });\n  if (!d.isValid) throw new Error('Invalid date: \"' + t + '\"');\n  return d.toISODate();\n}\n\nconst cancelled = ['cancelled', 'canceled', 'ملغي', 'ملغى', 'ملغية'];\nconst fallbackDur = ctx.slot_duration_minutes || 30;\n\nconst busyRows = rows\n  .filter(r => String(r.Doctor_ID ?? '').trim() === doctor.Doctor_ID)\n  .filter(r => !cancelled.includes(String(r.Status ?? '').trim().toLowerCase()))\n  .filter(r => normDate(r.Date) === request.preferred_date);\n\nconst ranges = busyRows.map(r => {\n  const s = toMinutes(r.Start_Time, 'appointment Start_Time');\n  // No End_Time: block start + slot duration (conservative) instead of ignoring the booking\n  const e = String(r.End_Time ?? '').trim() === '' ? s + fallbackDur : toMinutes(r.End_Time, 'appointment End_Time');\n  if (e <= s) throw new Error('Invalid appointment interval ' + (r.Appointment_ID || ''));\n  return { s, e };\n});\n\nconst free = ctx.slots_after_exceptions.filter(sl => !ranges.some(b => sl.start_min < b.e && sl.end_min > b.s));\nconst clean = free.map(({ start_min, end_min, ...rest }) => rest);\n\nconst pref = request.preferred_time;\nconst preferred_slot_available = pref ? clean.some(s => s.time === pref) : null;\n\nlet suggested_alternatives = [];\nif (pref && !preferred_slot_available && clean.length) {\n  const pm = toMinutes(pref, 'preferred_time');\n  suggested_alternatives = [...free]\n    .sort((a, b) => Math.abs(a.start_min - pm) - Math.abs(b.start_min - pm))\n    .slice(0, 3)\n    .map(({ start_min, end_min, ...rest }) => rest)\n    .sort((a, b) => a.start.localeCompare(b.start));\n}\n\nlet status = 'AVAILABLE';\nif (clean.length === 0) status = 'NO_FREE_SLOTS';\nelse if (pref && !preferred_slot_available) status = 'PREFERRED_TIME_UNAVAILABLE';\n\nreturn [{ json: {\n  ...ctx,\n  busy_appointments_count: busyRows.length,\n  available_slots: clean,\n  preferred_slot_available,\n  suggested_alternatives,\n  proceed: true,\n  status\n}}];\n"
+      },
+      "id": "9ce055dd-ecf6-4602-a73c-04b309654f99",
+      "name": "Filter Busy Slots",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3380,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst raw = $input.first().json;\nconst e = raw.error ?? raw;\nconst msg = typeof e === 'string' ? e : (e.message || e.description || JSON.stringify(e));\nreturn [{ json: { __error: true, error_type: 'SHEETS_ERROR', error_message: msg } }];\n"
+      },
+      "id": "1cba783a-8708-4521-be66-c7f355066de1",
+      "name": "Tag Sheets Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3380,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst raw = $input.first().json;\nconst e = raw.error ?? raw;\nconst msg = typeof e === 'string' ? e : (e.message || e.description || JSON.stringify(e));\nreturn [{ json: { __error: true, error_type: 'DATA_ERROR', error_message: msg } }];\n"
+      },
+      "id": "131809cd-58e6-4109-a802-44c42c3015bd",
+      "name": "Tag Data Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3640,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst item = $input.first().json;\nconst safe = name => { try { const n = $(name); if (!n.isExecuted) return null; return n.first().json; } catch (e) { return null; } };\nconst isErr = item.__error === true;\nconst ctx = (!isErr && item.request) ? item\n  : (['Remove Exceptions', 'Generate Slots', 'Match Doctor', 'Validate Input'].map(safe).find(x => x && x.request) || {});\n\nconst request = ctx.request || {};\nconst doctor = ctx.doctor || null;\nconst status = isErr ? item.error_type : (ctx.status || 'DATA_ERROR');\n\nconst M = {\n  AVAILABLE: ['تم العثور على مواعيد متاحة.', 'Available slots found.'],\n  PREFERRED_TIME_UNAVAILABLE: ['الميعاد المطلوب غير متاح، لكن فيه مواعيد تانية في نفس اليوم.', 'Preferred time is not available; other slots exist that day.'],\n  NO_FREE_SLOTS: ['كل مواعيد الدكتور في اليوم ده محجوزة.', 'All slots for this doctor on this date are booked.'],\n  NO_WORKING_SLOTS: ['الدكتور ملوش مواعيد عمل متاحة في اليوم ده.', 'No remaining working slots for this doctor on this date.'],\n  NO_SLOTS_AFTER_EXCEPTIONS: ['الدكتور مش متاح في اليوم ده بسبب إجازة أو تعديل في الجدول.', 'No slots left after leave/schedule exceptions.'],\n  DOCTOR_NOT_FOUND: ['الدكتور المطلوب مش موجود.', 'Doctor not found.'],\n  DOCTOR_INACTIVE: ['الدكتور المطلوب غير متاح حاليًا.', 'Doctor is not active.'],\n  MULTIPLE_DOCTORS: ['فيه أكتر من دكتور بنفس الاسم، لازم تحدد الدكتور.', 'Multiple active doctors match; doctor must be specified.'],\n  INVALID_INPUT: ['بيانات طلب الحجز ناقصة أو غير صحيحة.', 'Booking request data is missing or invalid.'],\n  SHEETS_ERROR: ['حصل خطأ في قراءة Google Sheets، مش قادرين نتأكد من المواعيد.', 'Google Sheets read failed; availability cannot be determined.'],\n  DATA_ERROR: ['بيانات الجدول أو الحجوزات غير صالحة، مش قادرين نتأكد من المواعيد.', 'Schedule/appointment data is invalid; availability cannot be determined.']\n};\nconst [message, message_en] = M[status] || M.DATA_ERROR;\n\nconst available_slots = status === 'AVAILABLE' || status === 'PREFERRED_TIME_UNAVAILABLE' ? (ctx.available_slots || []) : [];\nconst success = ['AVAILABLE', 'PREFERRED_TIME_UNAVAILABLE'].includes(status);\nconst preferred_slot_available = ctx.preferred_slot_available ?? null;\n\nreturn [{ json: {\n  ...request,                                  // all Module 2 fields preserved (patient_id, patient_status, ...)\n  doctor_id: doctor ? doctor.Doctor_ID : (request.doctor_id || ''),\n  doctor_name: doctor ? doctor.Doctor_Name : request.doctor_name,\n  specialty: doctor ? doctor.Specialty : '',\n  doctor,\n  doctor_options: status === 'MULTIPLE_DOCTORS' ? (ctx.doctor_options || []) : undefined,\n\n  success,\n  availability_status: status,\n  message,\n  message_en,\n  can_book: success && preferred_slot_available !== false && available_slots.length > 0,\n\n  requested_day: ctx.requested_day || '',\n  timezone: ctx.timezone || 'Africa/Cairo',\n  slot_duration_minutes: ctx.slot_duration_minutes ?? null,\n  daily_capacity: ctx.daily_capacity ?? null,\n  preferred_slot_available,\n  available_slots,\n  available_slots_count: available_slots.length,\n  suggested_alternatives: status === 'PREFERRED_TIME_UNAVAILABLE' ? (ctx.suggested_alternatives || []) : [],\n  busy_appointments_count: ctx.busy_appointments_count ?? null,\n  exceptions_count: ctx.exceptions_count ?? null,\n\n  module3_validation_errors: ctx.module3_validation_errors || [],\n  error_details: isErr ? item.error_message : null,\n  checked_at: DateTime.now().setZone(ctx.timezone || 'Africa/Cairo').toISO()\n}}];\n"
+      },
+      "id": "23e68355-dad1-40f2-8bb5-0b5d82c9b2c6",
+      "name": "Build Final Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3900,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "114b912b-b9a0-455d-a0f2-97c30159278e",
+              "leftValue": "={{ $json.is_reschedule === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "7429ac1f-641e-47d1-be56-201ed2266dab",
+      "name": "Is Reschedule?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        4160,
+        80
+      ]
+    },
+    {
+      "id": "93f04df1-8599-4f75-8b32-ee147d63c1e2",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "063c6ded-0d52-4503-bc80-611f61d31586",
+      "name": "Call M5 - Cancel and Reschedule",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        4420,
+        80
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "M5 - Cancel and Reschedule"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "1c39d63f-3b8e-4ad9-9c3b-f095e56d2c90",
+      "name": "Call M4 - Booking Engine",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        4420,
+        280
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "M4 - Booking Engine"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "1897dd85-00df-4cad-925f-afcdc2495f5a",
+      "name": "Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -280
+      ],
+      "parameters": {
+        "content": "## Module 3 - Doctor Availability\nInput: from M2 (booking) or M5 (reschedule).\nDoctor -> working hours -> exceptions -> busy slots.\nThen: booking -> M4 | reschedule -> M5.",
+        "height": 220,
+        "width": 440
+      }
+    }
+  ],
+  "connections": {
+    "Doctor Active?": {
+      "main": [
+        [
+          {
+            "node": "Get Working Hours",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Final Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tag Sheets Error": {
+      "main": [
+        [
+          {
+            "node": "Build Final Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tag Data Error": {
+      "main": [
+        [
+          {
+            "node": "Build Final Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Input": {
+      "main": [
+        [
+          {
+            "node": "Input Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input Valid?": {
+      "main": [
+        [
+          {
+            "node": "Get Doctors",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Final Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Doctors": {
+      "main": [
+        [
+          {
+            "node": "Match Doctor",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tag Sheets Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match Doctor": {
+      "main": [
+        [
+          {
+            "node": "Doctor Active?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tag Data Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Working Hours": {
+      "main": [
+        [
+          {
+            "node": "Generate Slots",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tag Sheets Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Slots": {
+      "main": [
+        [
+          {
+            "node": "Working Slots Found?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tag Data Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Working Slots Found?": {
+      "main": [
+        [
+          {
+            "node": "Get Exceptions",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Final Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Exceptions": {
+      "main": [
+        [
+          {
+            "node": "Remove Exceptions",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tag Sheets Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove Exceptions": {
+      "main": [
+        [
+          {
+            "node": "Slots After Exceptions?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tag Data Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slots After Exceptions?": {
+      "main": [
+        [
+          {
+            "node": "Get Appointments",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Final Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Appointments": {
+      "main": [
+        [
+          {
+            "node": "Filter Busy Slots",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tag Sheets Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Busy Slots": {
+      "main": [
+        [
+          {
+            "node": "Build Final Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tag Data Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Final Output": {
+      "main": [
+        [
+          {
+            "node": "Is Reschedule?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Reschedule?": {
+      "main": [
+        [
+          {
+            "node": "Call M5 - Cancel and Reschedule",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call M4 - Booking Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Validate Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "timezone": "Africa/Cairo",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  }
+}

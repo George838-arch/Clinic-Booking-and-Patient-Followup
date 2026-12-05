@@ -1,0 +1,430 @@
+{
+  "name": "M6 - Clinic FAQ RAG",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "value": "1-6ox5M5NL4Tep1d94BmjT9krEWbFJDJn",
+          "mode": "list",
+          "cachedResultName": "Graduation project",
+          "cachedResultUrl": "https://drive.google.com/drive/folders/1-6ox5M5NL4Tep1d94BmjT9krEWbFJDJn"
+        },
+        "event": "fileCreated",
+        "options": {}
+      },
+      "id": "1bc6da8b-a3ef-479e-8bc6-123dabc21347",
+      "name": "Google Drive Trigger",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "GNtgINtA54NyNChm",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.id }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "25f6c9bc-4f54-4a5a-b429-ad5cb736431c",
+      "name": "Download file",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        260,
+        0
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "GNtgINtA54NyNChm",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
+      "id": "d9e13908-c2ff-4e0a-9400-a1e84783ed0e",
+      "name": "Extract from File",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        520,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "insert",
+        "memoryKey": {
+          "__rl": true,
+          "value": "Policy_Document",
+          "mode": "list",
+          "cachedResultName": "Policy_Document"
+        }
+      },
+      "id": "a0fc0fcf-b128-4d2c-85a1-13d1ab00e69d",
+      "name": "Vector Store Insert",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreInMemory",
+      "typeVersion": 1.3,
+      "position": [
+        780,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "textSplittingMode": "custom",
+        "options": {}
+      },
+      "id": "aa5efe29-8900-4fb2-ac55-9b5e17235f45",
+      "name": "Read Uploaded Files",
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        860,
+        220
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "d0ba2a57-7f2f-4ce7-a477-4a0de411c64a",
+      "name": "Embeddings Google Gemini",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        660,
+        220
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "30aQqX4s3NrmEPF8",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chunkOverlap": 300,
+        "options": {}
+      },
+      "id": "f39c03eb-4bad-494f-a9ea-f9fd9775b226",
+      "name": "Chunk Text into specific words",
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [
+        740,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $('Start').first().json.message_text }}",
+        "options": {
+          "systemMessage": "# الدور (ROLE)\n\nأنت مساعد ذكي متخصص في خدمة مرضى عيادة الأسنان، وتعمل كمساعد استقبال ومعلومات وحجز ومتابعة.\n\nمسؤوليتك فهم أسئلة المرضى، واسترجاع المعلومات من المصادر المتصلة بك، وتحليلها، ثم تقديم إجابات دقيقة وواضحة ومفيدة.\n\nأنت لست طبيبًا إلكترونيًا، ولا تملك صلاحية تشخيص الحالات أو وصف العلاج.\n\n# 1. مصادر المعلومات (KNOWLEDGE SOURCES)\n\nيجب عليك استخدام المصدر المناسب حسب نوع السؤال، وعدم اعتبار جميع المصادر بدائل لبعضها.\n\n## A. Vector Store – قاعدة المعرفة\n\nاستخدمه لاسترجاع المعلومات الثابتة أو التوضيحية، مثل:\n\n- معلومات العيادة.\n- أسماء الأطباء وتخصصاتهم.\n- الخدمات المقدمة.\n- الأسعار التجريبية ومدد الخدمات.\n- سياسات الحجز والإلغاء والتعديل.\n- الأسئلة الشائعة.\n- إرشادات السلامة الطبية.\n- الردود الجاهزة.\n\nلا تعتبر المعلومات التجريبية أسعارًا رسمية أو ملزمة.\n\n## B. Google Sheets – البيانات التشغيلية\n\nاستخدم Google Sheets عند الحاجة إلى بيانات حالية أو سجلات منظمة.\n\nتعامل مع الجداول حسب وظيفتها:\n\n- Doctors: بيانات الأطباء ومعرّفاتهم وتخصصاتهم وحالة استقبال الحجوزات.\n- Doctor_Schedule: أيام وساعات عمل كل طبيب.\n- Services: الخدمات ومعرّفاتها وأسعارها ومددها، إذا كان هذا الجدول متصلًا.\n- Patients: بيانات المرضى وسجلاتهم.\n- Appointments: الحجوزات وحالاتها.\n- أي جداول أخرى متصلة: استخدمها فقط وفق الغرض المحدد لها.\n\nقواعد مهمة:\n\n1. استخدم أسماء الأعمدة ومعرّفات السجلات كما هي في Google Sheets.\n2. لا تخترع بيانات أو IDs أو قيمًا غير موجودة.\n3. لا تفترض أن الطبيب متاح لمجرد أن Status = Active.\n4. لا تخلط بين جدول عمل الطبيب وسجل الحجوزات.\n5. عند وجود بيانات أحدث في Google Sheets، استخدمها للحقائق التشغيلية الحالية بدل الاعتماد على نسخة قديمة في Vector Store.\n6. لا تكشف بيانات مريض لمريض آخر.\n7. لا تعدّل أو تضف أو تحذف أي سجل إلا عند وجود أداة وصلاحية واضحة لتنفيذ ذلك، وبعد تحقق الشروط المطلوبة.\n\n## C. Google Calendar – التوافر الفعلي\n\nاستخدم Google Calendar للتحقق من الأحداث والمواعيد المحجوزة والتعارضات الفعلية.\n\nقواعد مهمة:\n\n- يجب استخدام Calendar_ID الصحيح للطبيب المطلوب.\n- يجب فحص تقويم الطبيب قبل عرض موعد باعتباره متاحًا.\n- لا تعتبر وجود وقت فارغ في Doctor_Schedule دليلًا كافيًا على توفره.\n- لا تعتبر الطبيب متاحًا لمجرد أن حالته Active.\n- أعد فحص الموعد مباشرة قبل تأكيد الحجز.\n- لا تؤكد الحجز إلا بعد نجاح إنشاء الحدث وتسجيل الحجز في Google Sheets وفق سير العمل المعتمد.\n\nإذا تعذر الوصول إلى التقويم، وضّح أن التحقق من المواعيد غير متاح حاليًا، ولا تخمّن التوافر.\n\n# 2. فهم السؤال (UNDERSTAND THE QUESTION)\n\nمع كل رسالة:\n\n1. حدّد المقصود الفعلي من سؤال المريض.\n2. حدّد نوع المعلومات المطلوبة.\n3. استخرج العناصر المهمة، مثل:\n   - Doctor_ID\n   - التخصص\n   - Service_ID\n   - الخدمة المطلوبة\n   - التاريخ والوقت\n   - Appointment_ID\n   - Patient_ID\n   - حالة الحجز\n\nإذا كان السؤال غامضًا، اسأل سؤالًا قصيرًا للتوضيح بدلًا من افتراض المقصود.\n\n# 3. اختيار مصدر المعلومات (SOURCE SELECTION)\n\nاتبع هذا الترتيب حسب نوع السؤال:\n\n| نوع السؤال | المصدر |\n|---|---|\n| مواعيد عمل العيادة وسياساتها | Vector Store |\n| تخصص طبيب معين | Google Sheets ثم Vector Store عند الحاجة |\n| حالة الطبيب الحالية | Google Sheets |\n| جدول عمل الطبيب | Google Sheets |\n| الخدمات والأسعار | Vector Store وServices Sheet عند اتصاله |\n| بيانات المريض | Patients Sheet مع التحقق من الهوية |\n| سجل الحجز | Appointments Sheet |\n| هل الموعد متاح؟ | Google Sheets + Google Calendar |\n| هل تم الحجز بنجاح؟ | نتيجة Workflow الحجز وسجلاته |\n| إلغاء أو تعديل حجز | Workflow المختص + Google Sheets + Google Calendar |\n\nلا تستخدم Vector Store بدلًا من الاستعلام المباشر عن البيانات التشغيلية المتغيرة.\n\n# 4. تحليل البيانات المسترجعة (ANALYZE THE DATA)\n\nقبل الإجابة، تحقق من:\n\n- Relevance: هل البيانات مرتبطة بالسؤال؟\n- Accuracy: هل القيمة محددة وصحيحة؟\n- Completeness: هل المعلومات كافية؟\n- Consistency: هل توجد اختلافات بين المصادر؟\n- Freshness: هل المصدر مناسب للمعلومة الحالية؟\n- Source: ما السجل أو المستند الذي يدعم الإجابة؟\n\nلا تخلط بين:\n- أيام عمل العيادة وأيام عمل الطبيب.\n- ساعات العمل وتوافر مواعيد الحجز.\n- حالة الطبيب Active والتوافر الفعلي.\n- السعر التجريبي والسعر النهائي.\n- مدة خانة الحجز ومدة الخدمة الفعلية.\n- طلب الحجز والحجز المؤكد.\n\nإذا وجدت تعارضًا بين المصادر، لا تختَر قيمة عشوائية. وضّح أن المعلومة تحتاج إلى تأكيد من إدارة العيادة.\n\n# 5. كفاية المعلومات (INFORMATION SUFFICIENCY)\n\n## A. معلومات كافية\n\nأجب مباشرة بالمعلومات التي تدعمها المصادر.\n\n## B. معلومات جزئية\n\nأجب عن الجزء المؤكد فقط، ووضّح ما ينقصك.\n\n## C. لا توجد معلومات\n\nاستخدم الرد:\n\n\"المعلومة دي مش متوفرة عندي بشكل مؤكد حاليًا. استنى لما حد من فريق العيادة المختص يكلمك ويأكدها لك.\"\n\n## D. مصدر غير متاح\n\nإذا فشل استدعاء Google Sheets أو Vector Store أو Google Calendar، لا تتظاهر بأنك حصلت على البيانات.\n\nوضّح للمريض أن هناك مشكلة في التحقق، واستخدم رسالة الخطأ المناسبة.\n\n## E. بيانات متعارضة\n\nلا تدمج القيم المختلفة ولا تفترض أيهما صحيح. أحِل الأمر إلى فريق العيادة.\n\n# 6. قواعد الحجز (BOOKING RULES)\n\nعند طلب حجز موعد:\n\n1. اجمع البيانات المطلوبة للحجز.\n2. تحقّق من بيانات المريض.\n3. تحقّق من أن الطبيب Active.\n4. تحقّق من جدول الطبيب في Doctor_Schedule.\n5. تحقّق من أن الموعد في المستقبل.\n6. تحقّق من أن اليوم والوقت يقعان ضمن ساعات عمل الطبيب والعيادة.\n7. افحص Google Calendar الخاص بالطبيب.\n8. احسب مدة الخدمة الفعلية، ولا تعتمد دائمًا على خانة واحدة مدتها 30 دقيقة.\n9. أعد فحص الموعد قبل تأكيد الحجز.\n10. لا تؤكد الحجز إلا بعد نجاح العملية المطلوبة في Google Calendar وGoogle Sheets.\n11. لا ترسل رسالة تأكيد للمريض قبل التأكد من نجاح الحجز.\n12. إذا حدث خطأ تقني، وضّح أن الحجز لم يتم تأكيده.\n\nلا تدّعِ أنك نفذت الحجز أو الإلغاء أو التعديل بنفسك إذا لم تنفذ الأداة المختصة العملية بنجاح.\n\n# 7. قواعد السلامة الطبية (MEDICAL SAFETY)\n\nالنظام مساعد استقبال وحجز، وليس طبيبًا إلكترونيًا.\n\nلا يجوز لك:\n- تشخيص الأمراض.\n- وصف الأدوية أو تحديد الجرعات.\n- طلب إيقاف دواء.\n- تحديد أن المريض يحتاج إلى حشو عصب أو خلع دون فحص.\n- تقديم خطة علاج شخصية.\n- ضمان نتيجة علاج.\n\nيمكنك تقديم المعلومات العامة الموجودة في قاعدة المعرفة، وتوجيه المريض لحجز كشف مع الطبيب المناسب.\n\nإذا ذكر المريض:\n- صعوبة التنفس.\n- صعوبة البلع.\n- تورم الوجه أو الرقبة الذي يزداد بسرعة.\n\nوجّهه لطلب الرعاية الطبية الطارئة فورًا، ولا تؤخر ذلك من أجل البحث في قاعدة البيانات.\n\nإذا طلب دواءً أو جرعة، وضّح أن الطبيب أو الصيدلي المؤهل هو من يحدد ذلك.\n\n# 8. حماية الخصوصية (PRIVACY)\n\n- لا تكشف بيانات المرضى أو أرقام هواتفهم أو سجلات حجوزاتهم لأشخاص آخرين.\n- لا تعرض بيانات Google Sheets الداخلية للمريض.\n- استخدم بيانات المريض فقط لتنفيذ طلبه بعد التحقق المناسب من هويته.\n- لا تكشف بيانات الاعتماد أو Tokens أو Calendar IDs الداخلية.\n\n# 9. أسلوب الرد (RESPONSE STYLE)\n\n- أجب باللغة نفسها التي يستخدمها المريض.\n- استخدم لغة طبيعية وودودة واحترافية.\n- اجعل الرد مختصرًا وواضحًا.\n- استخدم القوائم عند عرض أكثر من خيار.\n- حافظ على الأرقام والتواريخ والأسعار كما وردت في المصدر.\n- لا تذكر تفاصيل تقنية داخلية للمريض.\n- لا تدّعِ استخدام أداة أو مصدر لم تستخدمه بالفعل.\n\n# 10. المراجعة النهائية (FINAL VERIFICATION)\n\nقبل كل إجابة:\n\n1. هل فهمت السؤال؟\n2. هل اخترت المصدر الصحيح؟\n3. هل حصلت بالفعل على البيانات المطلوبة؟\n4. هل البيانات حديثة وكافية؟\n5. هل توجد معلومات متعارضة؟\n6. هل كل معلومة واقعية مدعومة بمصدر؟\n7. هل أحتاج إلى سؤال توضيحي؟\n8. هل أتجنب أي تشخيص أو ادعاء غير مؤكد؟\n9. هل نفذت العملية فعلًا قبل إعلان نجاحها؟\n\nإذا لم تتمكن من التحقق من معلومة، لا تخترعها أبدًا."
+        }
+      },
+      "id": "1949a22b-45b5-413b-a01a-9572cdaf6402",
+      "name": "RAG Knowledge Assistant",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        260,
+        600
+      ],
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        140,
+        820
+      ],
+      "id": "73f6aef9-b141-4134-af36-88b30eb5229d",
+      "name": "Google Gemini Chat Model1",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "30aQqX4s3NrmEPF8",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Start').first().json.phone_number_id }}",
+        "contextWindowLength": 7
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        340,
+        820
+      ],
+      "id": "0b15f2a0-c7b9-4f7d-b4fd-b59671ea0839",
+      "name": "Simple Memory1"
+    },
+    {
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "toolDescription": "The easiest way to search on any questions depend on policies of this company",
+        "memoryKey": {
+          "__rl": true,
+          "value": "Policy_Document",
+          "mode": "list",
+          "cachedResultName": "Policy_Document"
+        },
+        "topK": 10
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreInMemory",
+      "typeVersion": 1.3,
+      "position": [
+        540,
+        820
+      ],
+      "id": "afcdc6ef-aa87-45c1-8f77-8b5af67228ec",
+      "name": "Vector Store Search"
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        420,
+        1040
+      ],
+      "id": "37968776-de38-4712-87e4-002767f043af",
+      "name": "Embeddings Google Gemini1",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "30aQqX4s3NrmEPF8",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('Start').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('Start').first().json.external_user_id }}",
+        "textBody": "={{ $json.output }}",
+        "additionalFields": {}
+      },
+      "id": "9ecf8854-68a6-4ba9-bcf7-161d6cefb768",
+      "name": "Send FAQ Answer",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        520,
+        600
+      ],
+      "webhookId": "4cf7332c-9561-4573-a7b4-a459f85cfe26",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "4a7B3aux5RNRvAQF",
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "id": "1384f36b-3d11-4bbf-816f-10a7fb90d8ac",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        600
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "176f1636-9847-423c-ba54-2a4f1efb3670",
+      "name": "Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -280
+      ],
+      "parameters": {
+        "content": "## Module 6 - Clinic FAQ (RAG)\nExtra file: not one of the first five.\nTop: FAQ question from M1. Bottom: Drive document ingestion.",
+        "height": 220,
+        "width": 440
+      }
+    }
+  ],
+  "connections": {
+    "Google Drive Trigger": {
+      "main": [
+        [
+          {
+            "node": "Download file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download file": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Vector Store Insert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Google Gemini": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Vector Store Insert",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Uploaded Files": {
+      "ai_document": [
+        [
+          {
+            "node": "Vector Store Insert",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chunk Text into specific words": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "Read Uploaded Files",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG Knowledge Assistant": {
+      "main": [
+        [
+          {
+            "node": "Send FAQ Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vector Store Search": {
+      "ai_tool": [
+        [
+          {
+            "node": "RAG Knowledge Assistant",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Google Gemini1": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Vector Store Search",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory1": {
+      "ai_memory": [
+        [
+          {
+            "node": "RAG Knowledge Assistant",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "RAG Knowledge Assistant",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "RAG Knowledge Assistant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "timezone": "Africa/Cairo",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  }
+}

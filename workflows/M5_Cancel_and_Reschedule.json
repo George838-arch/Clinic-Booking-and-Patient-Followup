@@ -1,0 +1,3108 @@
+{
+  "name": "M5 - Cancel and Reschedule",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "\nconst inp = $input.first().json; const tz = inp.timezone || 'Africa/Cairo'; const s = v => (v == null ? '' : String(v).trim());\nconst errors = [];\nconst request_id = s(inp.request_id) || 'REQ-' + Date.now(); const correlation_id = s(inp.correlation_id) || request_id;\nconst request = { ...inp, patient_id: s(inp.patient_id), appointment_id: s(inp.appointment_id), cancellation_reason: s(inp.cancellation_reason) || 'Cancelled by patient', timezone: tz, request_id, correlation_id };\n// Identity: patient_id must come from Module 2 (resolved from the channel ID). Without it, disclose nothing and change nothing.\nlet status = 'OK', msg = '';\nif (!s(inp.whatsapp_chat_id) || inp.is_valid === false) { status = 'IDENTITY_NOT_VERIFIED'; msg = 'محتاجين نتأكد من هويتك قبل أي تعديل على الحجز. من فضلك تواصل مع العيادة.'; }\nelse if (errors.length) { status = 'INVALID_INPUT'; msg = 'بيانات طلب الإلغاء ناقصة. من فضلك راجع الطلب.'; }\nreturn [{ json: { request, timezone: tz, proceed: status === 'OK', status, validation_errors: errors, patient_message: msg } }];\n"
+      },
+      "id": "4aa6cf90-b409-4871-9e7e-ee5e53e639a0",
+      "name": "5A Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "114e2057-494a-40a8-b345-a4dbb6ee0fd1",
+              "leftValue": "={{ $json.proceed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e059ae8d-1fc7-42fd-bc20-72394ca45cf6",
+      "name": "5A Input Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1040,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "1435522535",
+          "mode": "id",
+          "cachedResultName": "Appoitment"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "Patient_ID",
+              "lookupValue": "={{ $json.request.patient_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "17b47bd5-9fc7-41fb-a7df-f3d3f4324500",
+      "name": "5A Get Patient Appointments",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2080,
+        200
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rCB8rKdefIh4bsA9",
+          "name": "Google Sheets account"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('5A Verify Patient').first().json; const { request, timezone: tz } = ctx;\n\nconst cancelledSt = ['cancelled', 'canceled', 'ملغي', 'ملغى'];\nconst isCanc = r => cancelledSt.includes(String(r.Status || '').trim().toLowerCase());\nconst normDate = v => { if (typeof v === 'number') return DateTime.fromISO('1899-12-30', { zone: 'utc' }).plus({ days: Math.floor(v) }).toISODate(); const t = String(v ?? '').trim(); let d = DateTime.fromISO(t, { zone: tz }); if (!d.isValid) d = DateTime.fromFormat(t, 'M/d/yyyy', { zone: tz }); if (!d.isValid) throw new Error('Unreadable date: ' + t); return d.toISODate(); };\nconst toMin = v => { if (typeof v === 'number') return Math.round(v * 1440); const t = String(v ?? '').trim(); const m = t.match(/^(\\d{1,2}):(\\d{2})(?::\\d{2})?\\s*([AaPp][Mm])?$/); if (m) { let h = +m[1]; const ap = (m[3] || '').toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; return h * 60 + +m[2]; } if (/^0?\\.\\d+$/.test(t)) return Math.round(Number(t) * 1440); throw new Error('Unreadable time: ' + t); };\nconst info = r => { const date = normDate(r.Date); const a = toMin(r.Start_Time); const e = String(r.End_Time ?? '').trim() === '' ? a + 30 : toMin(r.End_Time);\n  const st = DateTime.fromISO(date, { zone: tz }).plus({ minutes: a }); const en = DateTime.fromISO(date, { zone: tz }).plus({ minutes: e });\n  return { Appointment_ID: String(r.Appointment_ID).trim(), Doctor_ID: String(r.Doctor_ID || '').trim(), Service_ID: String(r.Service_ID || '').trim(), Date: date, start_iso: st.toISO(), end_iso: en.toISO(), label: st.toFormat('yyyy-MM-dd HH:mm'), status: String(r.Status || '').trim(), past: st <= DateTime.now().setZone(tz), cancelled: isCanc(r) }; };\nconst arWhen = iso => { const d = DateTime.fromISO(iso, { zone: tz }); return d.setLocale('ar').toFormat('cccc d LLLL yyyy') + ' الساعة ' + d.toFormat('HH:mm'); };\n\nconst rows = $input.all().map(i => i.json).filter(r => r && r.Appointment_ID && String(r.Patient_ID || '').trim() === request.patient_id);\nconst all = rows.map(info);\nlet status = 'OK', msg = '', sel = null, options = [];\nif (request.appointment_id) {\n  sel = all.find(x => x.Appointment_ID === request.appointment_id) || null;\n  if (!sel) { status = 'APPOINTMENT_NOT_FOUND'; msg = 'مش لاقي حجز بالرقم ده على حسابك.'; }\n  else if (sel.cancelled) { status = 'ALREADY_CANCELLED'; msg = 'الحجز ده متلغي قبل كده. رقم الحجز: ' + sel.Appointment_ID; }\n  else if (sel.past) { status = 'CANNOT_CANCEL_PAST'; msg = 'مينفعش نلغي حجز ميعاده عدّى.'; }\n} else {\n  const up = all.filter(x => !x.cancelled && !x.past);\n  if (up.length === 0) { status = 'NO_ACTIVE_APPOINTMENT'; msg = 'مفيش حجوزات قادمة على حسابك علشان نلغيها.'; }\n  else { status = up.length > 1 ? 'MULTIPLE_APPOINTMENTS' : 'APPOINTMENT_ID_REQUIRED'; options = up.map(x => ({ Appointment_ID: x.Appointment_ID, label: x.label })); msg = (up.length > 1 ? 'عندك أكتر من حجز. ' : '') + 'حدد رقم الحجز اللي عايز تلغيه:\\n' + options.map(o => '• ' + o.Appointment_ID + ' (' + o.label + ')').join('\\n'); }\n}\nif (status !== 'OK') sel = null;\nreturn [{ json: { ...ctx, appointment: sel, appointment_options: options, proceed: status === 'OK', status, patient_message: msg } }];\n"
+      },
+      "id": "05e4a161-0b82-48da-835d-fca29a34e707",
+      "name": "5A Select Appointment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2340,
+        200
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "0731041d-be86-47c8-affa-7837dfd85db0",
+              "leftValue": "={{ $json.proceed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "08de569a-ba93-4d16-b4b6-199a5da18c19",
+      "name": "5A Can Cancel?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2600,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "775169200",
+          "mode": "id",
+          "cachedResultName": "Doctor"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "Doctor_ID",
+              "lookupValue": "={{ $('5A Select Appointment').first().json.appointment.Doctor_ID }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c5f25ec3-931b-422f-957b-1b17982b647c",
+      "name": "5A Get Doctor",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2860,
+        200
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rCB8rKdefIh4bsA9",
+          "name": "Google Sheets account"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "value": "georgemedhat848@gmail.com",
+          "mode": "list",
+          "cachedResultName": "georgemedhat848@gmail.com"
+        },
+        "returnAll": true,
+        "timeMin": "={{ $('5A Select Appointment').first().json.appointment.start_iso }}",
+        "timeMax": "={{ $('5A Select Appointment').first().json.appointment.end_iso }}",
+        "options": {}
+      },
+      "id": "2cd11ca2-d68e-4dc4-b740-e1efa906f4e6",
+      "name": "5A Find Calendar Event",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        3120,
+        200
+      ],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "6iWiCz4KXYqMF6DH",
+          "name": "Google Calendar account"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('5A Select Appointment').first().json; const tz = ctx.timezone;\n\nconst cancelledSt = ['cancelled', 'canceled', 'ملغي', 'ملغى'];\nconst isCanc = r => cancelledSt.includes(String(r.Status || '').trim().toLowerCase());\nconst normDate = v => { if (typeof v === 'number') return DateTime.fromISO('1899-12-30', { zone: 'utc' }).plus({ days: Math.floor(v) }).toISODate(); const t = String(v ?? '').trim(); let d = DateTime.fromISO(t, { zone: tz }); if (!d.isValid) d = DateTime.fromFormat(t, 'M/d/yyyy', { zone: tz }); if (!d.isValid) throw new Error('Unreadable date: ' + t); return d.toISODate(); };\nconst toMin = v => { if (typeof v === 'number') return Math.round(v * 1440); const t = String(v ?? '').trim(); const m = t.match(/^(\\d{1,2}):(\\d{2})(?::\\d{2})?\\s*([AaPp][Mm])?$/); if (m) { let h = +m[1]; const ap = (m[3] || '').toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; return h * 60 + +m[2]; } if (/^0?\\.\\d+$/.test(t)) return Math.round(Number(t) * 1440); throw new Error('Unreadable time: ' + t); };\nconst info = r => { const date = normDate(r.Date); const a = toMin(r.Start_Time); const e = String(r.End_Time ?? '').trim() === '' ? a + 30 : toMin(r.End_Time);\n  const st = DateTime.fromISO(date, { zone: tz }).plus({ minutes: a }); const en = DateTime.fromISO(date, { zone: tz }).plus({ minutes: e });\n  return { Appointment_ID: String(r.Appointment_ID).trim(), Doctor_ID: String(r.Doctor_ID || '').trim(), Service_ID: String(r.Service_ID || '').trim(), Date: date, start_iso: st.toISO(), end_iso: en.toISO(), label: st.toFormat('yyyy-MM-dd HH:mm'), status: String(r.Status || '').trim(), past: st <= DateTime.now().setZone(tz), cancelled: isCanc(r) }; };\nconst arWhen = iso => { const d = DateTime.fromISO(iso, { zone: tz }); return d.setLocale('ar').toFormat('cccc d LLLL yyyy') + ' الساعة ' + d.toFormat('HH:mm'); };\n\nconst d = $('5A Get Doctor').all().map(i => i.json).find(r => r && r.Doctor_ID && String(r.Doctor_ID).trim() === ctx.appointment.Doctor_ID) || null;\nconst doctor = d ? { Doctor_ID: ctx.appointment.Doctor_ID, Doctor_Name: String(d.Doctor_Name || '').trim(), Specialty: String(d.Specialty || '').trim(), Email: String(d.Email || '').trim() } : null;\nconst ev = $input.all().map(i => i.json).filter(e => e && e.id && e.status !== 'cancelled').find(e => String(e.description || '').includes('appointment_id: ' + ctx.appointment.Appointment_ID));\nconst patient_message = 'تم إلغاء حجزك' + (doctor && doctor.Doctor_Name ? ' مع ' + doctor.Doctor_Name : '') + ' يوم ' + arWhen(ctx.appointment.start_iso) + '. رقم الحجز: ' + ctx.appointment.Appointment_ID + '. تقدر تحجز موعد جديد في أي وقت.';\nreturn [{ json: { ...ctx, doctor, calendar_event_id: ev ? ev.id : null, has_event: !!ev, patient_message } }];\n"
+      },
+      "id": "37296159-cbed-4efc-aa67-0cdd853995b9",
+      "name": "5A Match Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3380,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "8e5369b5-955d-42cc-b2f4-884c3b0dd329",
+              "leftValue": "={{ $json.has_event }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4b3be33b-3df6-4fc8-8e73-7eec90327243",
+      "name": "5A Event Exists?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        3640,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "delete",
+        "calendar": {
+          "__rl": true,
+          "value": "georgemedhat848@gmail.com",
+          "mode": "list",
+          "cachedResultName": "georgemedhat848@gmail.com"
+        },
+        "eventId": "={{ $('5A Match Event').first().json.calendar_event_id }}",
+        "options": {}
+      },
+      "id": "d1a63b9a-729a-4eda-83c6-c77272e3b912",
+      "name": "5A Delete Calendar Event",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        3900,
+        200
+      ],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "6iWiCz4KXYqMF6DH",
+          "name": "Google Calendar account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "1435522535",
+          "mode": "id",
+          "cachedResultName": "Appoitment"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Appointment_ID": "={{ $('5A Match Event').first().json.appointment.Appointment_ID }}",
+            "Status": "Cancelled",
+            "Cancellation_Reason": "={{ $('5A Match Event').first().json.request.cancellation_reason }}"
+          },
+          "matchingColumns": [
+            "Appointment_ID"
+          ],
+          "schema": [
+            {
+              "id": "Appointment_ID",
+              "displayName": "Appointment_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Patient_ID",
+              "displayName": "Patient_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Doctor_ID",
+              "displayName": "Doctor_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Service_ID",
+              "displayName": "Service_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Start_Time",
+              "displayName": "Start_Time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "End_Time",
+              "displayName": "End_Time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Created_At",
+              "displayName": "Created_At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Cancellation_Reason",
+              "displayName": "Cancellation_Reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "916d4cc0-5407-46f1-afe4-ef9f38342f7e",
+      "name": "5A Update Appointment Status",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        4160,
+        400
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rCB8rKdefIh4bsA9",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('5A Match Event').first().json.request.Email || '' }}",
+        "subject": "إلغاء حجز",
+        "emailType": "text",
+        "message": "={{ $('5A Match Event').first().json.patient_message }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "dc558884-3f0f-4a2c-ad91-d405b262d473",
+      "name": "5A Notify Patient (Gmail)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        4940,
+        700
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "5WKMUXR7l4pes7IW",
+          "name": "Gmail account 2"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('5A Match Event').first().json.doctor?.Email || '' }}",
+        "subject": "إلغاء حجز",
+        "emailType": "text",
+        "message": "={{ 'تم إلغاء الحجز رقم ' + $('5A Match Event').first().json.appointment.Appointment_ID + '\\nالموعد: ' + $('5A Match Event').first().json.appointment.label + '\\npatient_id: ' + $('5A Match Event').first().json.request.patient_id + '\\nالسبب: ' + $('5A Match Event').first().json.request.cancellation_reason }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "fc9b9871-4936-4f75-b03d-f52fabbac3a6",
+      "name": "5A Notify Doctor",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        5200,
+        700
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "5WKMUXR7l4pes7IW",
+          "name": "Gmail account 2"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst r = $('5A Match Event').first().json; const q = r.request; const noEvent = !r.has_event;\nconst d = { action: 'CANCEL', appointment_id: r.appointment.Appointment_ID, patient_id: q.patient_id, doctor_id: r.appointment.Doctor_ID, old: { slot: r.appointment.label, status: r.appointment.status }, new: { status: 'Cancelled', reason: q.cancellation_reason },\n  calendar_event_id: r.calendar_event_id, calendar_event_missing: noEvent, request_id: q.request_id, correlation_id: q.correlation_id, execution_id: $execution.id, at: DateTime.now().setZone(r.timezone).toISO() };\nreturn [{ json: { Audit_ID: 'AUD-' + Date.now(), Appointment_ID: d.appointment_id, Recipient_ID: noEvent ? 'STAFF' : q.patient_id, Recipient_Type: noEvent ? 'HUMAN_TASK' : 'AUDIT',\n  Notification_Type: noEvent ? 'HUMAN_TASK: CALENDAR_EVENT_MISSING (row cancelled in Sheets)' : 'AUDIT: CANCELLED', Status: noEvent ? 'OPEN' : 'LOGGED', Sent_At: d.at, Error_Message: JSON.stringify(d) } }];\n"
+      },
+      "id": "c36f86c6-ba6a-4367-adf5-0e8eb308ada5",
+      "name": "5A Build Audit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4420,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "1520511256",
+          "mode": "id",
+          "cachedResultName": "Error "
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Notification_ID": "={{ $json.Audit_ID }}",
+            "Appointment_ID": "={{ $json.Appointment_ID }}",
+            "Recipient_ID": "={{ $json.Recipient_ID }}",
+            "Recipient_Type": "={{ $json.Recipient_Type }}",
+            "Notification_Type": "={{ $json.Notification_Type }}",
+            "Status": "={{ $json.Status }}",
+            "Sent_At": "={{ $json.Sent_At }}",
+            "Error_Message": "={{ $json.Error_Message }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Notification_ID",
+              "displayName": "Notification_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Appointment_ID",
+              "displayName": "Appointment_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Recipient_ID",
+              "displayName": "Recipient_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Recipient_Type",
+              "displayName": "Recipient_Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Notification_Type",
+              "displayName": "Notification_Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Sent_At",
+              "displayName": "Sent_At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Error_Message",
+              "displayName": "Error_Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "bfca0e4c-8d5d-4a9c-92ba-cbbc2cb99764",
+      "name": "5A Write Audit",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        4680,
+        700
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rCB8rKdefIh4bsA9",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const failed = n => { try { return !!$(n).first().json.error; } catch (e) { return true; } };\nconst ex = n => { try { return $(n).isExecuted; } catch (e) { return false; } };\n\nconst raw = $input.first().json.error; const msg = typeof raw === 'string' ? raw : (raw && (raw.message || raw.description)) || 'unknown error';\nconst ctx = ex('5A Verify Patient') ? $('5A Verify Patient').first().json : $('5A Validate Input').first().json; const m = ex('5A Match Event') ? $('5A Match Event').first().json : null;\nlet type = 'SHEETS_UNAVAILABLE', note = '';\nif (ex('5A Update Appointment Status')) { type = m && m.has_event ? 'RECONCILIATION_NEEDED' : 'SHEETS_UPDATE_FAILED'; note = m && m.has_event ? 'Calendar event ' + m.calendar_event_id + ' DELETED but Sheets row still active. ' : ''; }\nelse if (ex('5A Delete Calendar Event')) { type = 'CALENDAR_DELETE_FAILED'; }\nelse if (ex('5A Find Calendar Event')) { type = 'CALENDAR_UNAVAILABLE'; }\nelse if (ex('5A Select Appointment')) { type = 'DATA_ERROR'; }\nconst id = m ? m.appointment.Appointment_ID : (ctx.request.appointment_id || '');\nreturn [{ json: { Error_ID: 'ERR-' + Date.now(), Error_Type: type, Message: (note + String(msg)).slice(0, 220) + ' | request=' + ctx.request.request_id + ' | correlation=' + ctx.request.correlation_id + ' | execution=' + $execution.id + ' | workflow=' + $workflow.name, Appointment_ID: id, calendar_event_id: m ? m.calendar_event_id : null, Created_At: new Date().toISOString(), patient_message: 'حصلت مشكلة تقنية أثناء تنفيذ الطلب، ومش هأكد العملية قبل ما أتأكد إنها تمت. حد من الفريق هيتواصل معاك.' } }];\n"
+      },
+      "id": "8a7639b8-1b3a-4bd3-ac10-1fda913fac32",
+      "name": "5A Build Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4420,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "1520511256",
+          "mode": "id",
+          "cachedResultName": "Error "
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Notification_ID": "={{ $json.Error_ID }}",
+            "Appointment_ID": "={{ $json.Appointment_ID }}",
+            "Recipient_ID": "STAFF",
+            "Recipient_Type": "HUMAN_TASK",
+            "Notification_Type": "={{ 'HUMAN_TASK: ' + $json.Error_Type }}",
+            "Status": "OPEN",
+            "Sent_At": "={{ $json.Created_At }}",
+            "Error_Message": "={{ $json.Message }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Notification_ID",
+              "displayName": "Notification_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Appointment_ID",
+              "displayName": "Appointment_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Recipient_ID",
+              "displayName": "Recipient_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Recipient_Type",
+              "displayName": "Recipient_Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Notification_Type",
+              "displayName": "Notification_Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Sent_At",
+              "displayName": "Sent_At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Error_Message",
+              "displayName": "Error_Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "afa0f89c-6b5b-435b-940f-be5566519f07",
+      "name": "5A Log Error",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        4680,
+        500
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rCB8rKdefIh4bsA9",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const failed = n => { try { return !!$(n).first().json.error; } catch (e) { return true; } };\nconst ex = n => { try { return $(n).isExecuted; } catch (e) { return false; } };\n\nconst inp = $input.first().json; const req = (ex('5A Verify Patient') ? $('5A Verify Patient') : $('5A Validate Input')).first().json.request;\nlet out;\nif (ex('5A Notify Doctor')) {\n  const r = $('5A Match Event').first().json;\n  out = { ...req, success: true, status: 'CANCELLED', appointment_id: r.appointment.Appointment_ID, doctor_id: r.appointment.Doctor_ID, cancelled_slot: r.appointment.label, calendar_event_removed: r.has_event, calendar_event_missing: !r.has_event, audit_logged: !failed('5A Write Audit'),\n    patient_confirmation_email: req.Email ? (failed('5A Notify Patient (Gmail)') ? 'FAILED' : 'SENT') : 'SKIPPED', doctor_notification: r.doctor && r.doctor.Email ? (failed('5A Notify Doctor') ? 'FAILED' : 'SENT') : 'NO_DOCTOR_EMAIL', patient_message: r.patient_message, needs_human: !r.has_event };\n} else if (ex('5A Log Error')) {\n  const e = $('5A Build Error').first().json;\n  out = { ...req, success: false, status: 'ERROR', error_type: e.Error_Type, appointment_id: e.Appointment_ID || null, calendar_event_id: e.calendar_event_id, needs_human: true, patient_message: e.patient_message };\n} else {\n  out = { ...req, success: false, status: inp.status, appointment_id: inp.appointment ? inp.appointment.Appointment_ID : null, appointment_options: inp.appointment_options || [], needs_human: inp.needs_human === true, patient_message: inp.patient_message };\n}\nreturn [{ json: out }];\n"
+      },
+      "id": "62cc8617-8e06-4e58-b7dc-7c6256c0906e",
+      "name": "5A Compose Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5460,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "1494013783788583",
+        "recipientPhoneNumber": "={{ $json.whatsapp_chat_id }}",
+        "textBody": "={{ $json.patient_message }}",
+        "additionalFields": {}
+      },
+      "id": "8e3a7910-8872-4b67-89e7-65433abe1302",
+      "name": "5A Send WhatsApp Message",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        5720,
+        500
+      ],
+      "credentials": {
+        "whatsAppApi": {
+          "id": "4a7B3aux5RNRvAQF",
+          "name": "WhatsApp account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst out = $('5A Compose Result').first().json;\nreturn [{ json: { ...out, patient_whatsapp: $input.first().json.error ? 'FAILED' : 'SENT', completed_at: DateTime.now().setZone(out.timezone || 'Africa/Cairo').toISO() } }];\n"
+      },
+      "id": "ca700e51-54c3-4183-9186-4dadddcdc328",
+      "name": "5A Return Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5980,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst f = $input.first().json;\nconst e = $('Start').first().json; const msg = String(e.message_text || '');\nconst m = msg.match(/APT-\\d{6}-\\d{4}-[A-Z0-9]{6}/i);\nreturn [{ json: { ...f, intent: 'CANCEL', whatsapp_chat_id: String(e.external_user_id || '').trim(), patient_id: '', appointment_id: m ? m[0].toUpperCase() : '', cancellation_reason: 'Cancelled by patient via WhatsApp' } }];\n"
+      },
+      "id": "975dcb8b-b16b-4d65-a8c1-6fd805dae62a",
+      "name": "5A Build Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "list",
+          "cachedResultName": "RAG Clinical Dental System.pdf",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Patient",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo/edit#gid=0"
+        },
+        "filtersUI": {
+          "values": []
+        },
+        "options": {}
+      },
+      "id": "af0f1d40-cabc-4e62-a3b2-364391b6992d",
+      "name": "5A Find Patient",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1300,
+        200
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rCB8rKdefIh4bsA9",
+          "name": "Google Sheets account"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('5A Validate Input').first().json;\nconst rows = $input.all().map(i => i.json).filter(r => r && r.Patient_ID);\nconst wa = String(ctx.request.whatsapp_chat_id || '').trim();\nconst m = wa ? rows.filter(r => String(r['Whats-app_Chat_ID'] ?? '').trim() === wa) : [];\nconst ok = m.length === 1; const p = ok ? m[0] : {};\nreturn [{ json: { ...ctx, request: { ...ctx.request, patient_id: ok ? String(p.Patient_ID).trim() : '', Full_Name: ok ? String(p.Full_Name || '').trim() : '', Email: ok ? String(p.Email || '').trim() : '', Phone: ok ? String(p.Phone || '').trim() : '', patient_status: ok ? 'DUPLICATE' : 'UNVERIFIED' },\n  proceed: ok, status: ok ? 'OK' : 'IDENTITY_NOT_VERIFIED', needs_human: m.length > 1, patient_message: ok ? '' : 'محتاجين نتأكد من هويتك قبل أي تعديل على الحجز. من فضلك تواصل مع العيادة.' } }];\n"
+      },
+      "id": "d5f472dc-353e-4719-91a6-912788319ffa",
+      "name": "5A Verify Patient",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "1c069945-687a-47a2-8bf5-83130718ae64",
+              "leftValue": "={{ $json.proceed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "0b17984f-c58a-41cb-b9b8-b1b88b9f0db1",
+      "name": "5A Identity OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1820,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// Input = Module 3 output (availability for the NEW date) + the old appointment_id + the chosen new slot.\nconst inp = $input.first().json; const tz = inp.timezone || 'Africa/Cairo'; const s = v => (v == null ? '' : String(v).trim());\nconst errors = [];\nconst old_appointment_id = s(inp.old_appointment_id) || s(inp.appointment_id);\nfor (const [k, v] of [['appointment_id', old_appointment_id], ['patient_id', s(inp.patient_id)], ['doctor_id', s(inp.doctor_id)]]) if (!v) errors.push(k + ' is required');\nif (inp.success !== true) errors.push('Module 3 did not return availability: ' + s(inp.availability_status));\nconst slots = Array.isArray(inp.available_slots) ? inp.available_slots : [];\nconst wanted = s(inp.selected_start) || s(inp.preferred_time);\nlet slot = null;\nif (!wanted) errors.push('selected_start or preferred_time is required');\nelse slot = slots.find(x => wanted.includes('T') ? DateTime.fromISO(wanted, { zone: tz }).toMillis() === DateTime.fromISO(x.start, { zone: tz }).toMillis() : x.time === wanted.padStart(5, '0')) || null;\nlet start = null, end = null;\nif (slot) { start = DateTime.fromISO(slot.start, { zone: tz }); end = DateTime.fromISO(slot.end, { zone: tz }); if (!start.isValid || !end.isValid) errors.push('slot has invalid dates'); else if (start <= DateTime.now().setZone(tz)) errors.push('slot is in the past'); }\nconst alt = (Array.isArray(inp.suggested_alternatives) && inp.suggested_alternatives.length ? inp.suggested_alternatives : slots.slice(0, 5)).map(x => x.label).join(' | ');\nlet status = 'OK', msg = '';\nif (!s(inp.whatsapp_chat_id) || inp.is_valid === false) { status = 'IDENTITY_NOT_VERIFIED'; msg = 'محتاجين نتأكد من هويتك قبل أي تعديل على الحجز. من فضلك تواصل مع العيادة.'; }\nelse if (inp.success !== true) { status = 'AVAILABILITY_UNAVAILABLE'; msg = s(inp.message) || 'مفيش مواعيد متاحة في التاريخ ده.'; }\nelse if (errors.length) { status = 'INVALID_INPUT'; msg = 'بيانات طلب التعديل ناقصة أو غير صحيحة.'; }\nelse if (!slot) { status = 'SLOT_NOT_AVAILABLE'; msg = 'الميعاد الجديد مش متاح.' + (alt ? ' المواعيد المتاحة: ' + alt : ''); }\nconst request_id = s(inp.request_id) || 'REQ-' + Date.now();\nreturn [{ json: { ...inp, old_appointment_id, request_id, correlation_id: s(inp.correlation_id) || request_id, timezone: tz, selected_slot: slot, start_iso: start && start.isValid ? start.toISO() : null, end_iso: end && end.isValid ? end.toISO() : null, duration: slot ? slot.duration_minutes : null,\n  proceed: status === 'OK', status, validation_errors: errors, patient_message: msg } }];\n"
+      },
+      "id": "fd8f7334-bc83-4fe9-9520-dfd8e3bb5789",
+      "name": "5B Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "1dec633f-d7fc-472f-a1d1-f9d2691fc33b",
+              "leftValue": "={{ $json.proceed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a3af04fa-f91b-43c9-b013-fa693d5bb510",
+      "name": "5B Input Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        780,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "1435522535",
+          "mode": "id",
+          "cachedResultName": "Appoitment"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "Patient_ID",
+              "lookupValue": "={{ $json.patient_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a9b912fb-f9f1-45f5-ab5b-8007780c54d5",
+      "name": "5B Get Patient Appointments",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1040,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rCB8rKdefIh4bsA9",
+          "name": "Google Sheets account"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('5B Validate Input').first().json; const tz = ctx.timezone;\n\nconst cancelledSt = ['cancelled', 'canceled', 'ملغي', 'ملغى'];\nconst isCanc = r => cancelledSt.includes(String(r.Status || '').trim().toLowerCase());\nconst normDate = v => { if (typeof v === 'number') return DateTime.fromISO('1899-12-30', { zone: 'utc' }).plus({ days: Math.floor(v) }).toISODate(); const t = String(v ?? '').trim(); let d = DateTime.fromISO(t, { zone: tz }); if (!d.isValid) d = DateTime.fromFormat(t, 'M/d/yyyy', { zone: tz }); if (!d.isValid) throw new Error('Unreadable date: ' + t); return d.toISODate(); };\nconst toMin = v => { if (typeof v === 'number') return Math.round(v * 1440); const t = String(v ?? '').trim(); const m = t.match(/^(\\d{1,2}):(\\d{2})(?::\\d{2})?\\s*([AaPp][Mm])?$/); if (m) { let h = +m[1]; const ap = (m[3] || '').toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; return h * 60 + +m[2]; } if (/^0?\\.\\d+$/.test(t)) return Math.round(Number(t) * 1440); throw new Error('Unreadable time: ' + t); };\nconst info = r => { const date = normDate(r.Date); const a = toMin(r.Start_Time); const e = String(r.End_Time ?? '').trim() === '' ? a + 30 : toMin(r.End_Time);\n  const st = DateTime.fromISO(date, { zone: tz }).plus({ minutes: a }); const en = DateTime.fromISO(date, { zone: tz }).plus({ minutes: e });\n  return { Appointment_ID: String(r.Appointment_ID).trim(), Doctor_ID: String(r.Doctor_ID || '').trim(), Service_ID: String(r.Service_ID || '').trim(), Date: date, start_iso: st.toISO(), end_iso: en.toISO(), label: st.toFormat('yyyy-MM-dd HH:mm'), status: String(r.Status || '').trim(), past: st <= DateTime.now().setZone(tz), cancelled: isCanc(r) }; };\nconst arWhen = iso => { const d = DateTime.fromISO(iso, { zone: tz }); return d.setLocale('ar').toFormat('cccc d LLLL yyyy') + ' الساعة ' + d.toFormat('HH:mm'); };\n\nconst rows = $input.all().map(i => i.json).filter(r => r && r.Appointment_ID && String(r.Patient_ID || '').trim() === String(ctx.patient_id).trim());\nconst old = rows.map(info).find(x => x.Appointment_ID === ctx.old_appointment_id) || null;\nlet status = 'OK', msg = '';\nif (!old) { status = 'APPOINTMENT_NOT_FOUND'; msg = 'مش لاقي حجز بالرقم ده على حسابك.'; }\nelse if (old.cancelled) { status = 'APPOINTMENT_CANCELLED'; msg = 'الحجز ده ملغي، مينفعش نعدله. ممكن تحجز موعد جديد.'; }\nelse if (old.past) { status = 'CANNOT_RESCHEDULE_PAST'; msg = 'مينفعش نعدل حجز ميعاده عدّى.'; }\nelse if (old.Doctor_ID !== String(ctx.doctor_id).trim()) { status = 'DOCTOR_MISMATCH'; msg = 'تغيير الدكتور مش متاح هنا. الغي الحجز واحجز مع الدكتور الجديد.'; }\nelse if (DateTime.fromISO(old.start_iso).toMillis() === DateTime.fromISO(ctx.start_iso).toMillis()) { status = 'SAME_SLOT'; msg = 'الميعاد الجديد هو نفس ميعاد حجزك الحالي.'; }\nreturn [{ json: { ...ctx, old_appointment: status === 'OK' ? old : null, proceed: status === 'OK', status, patient_message: msg || ctx.patient_message } }];\n"
+      },
+      "id": "85b5aedd-1ce3-4fe3-ac73-4458cf4fb706",
+      "name": "5B Select Old Appointment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "e639494f-49df-4655-929e-364634f5b155",
+              "leftValue": "={{ $json.proceed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d12fd133-dd7d-43cf-aa20-93a1ff532df2",
+      "name": "5B Can Reschedule?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1560,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "1435522535",
+          "mode": "id",
+          "cachedResultName": "Appoitment"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "Doctor_ID",
+              "lookupValue": "={{ $json.doctor_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "9b8d8f7c-dc34-43c0-8721-35440943530e",
+      "name": "5B Get Doctor Bookings",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1820,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rCB8rKdefIh4bsA9",
+          "name": "Google Sheets account"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('5B Select Old Appointment').first().json; const tz = ctx.timezone;\n\nconst cancelledSt = ['cancelled', 'canceled', 'ملغي', 'ملغى'];\nconst isCanc = r => cancelledSt.includes(String(r.Status || '').trim().toLowerCase());\nconst normDate = v => { if (typeof v === 'number') return DateTime.fromISO('1899-12-30', { zone: 'utc' }).plus({ days: Math.floor(v) }).toISODate(); const t = String(v ?? '').trim(); let d = DateTime.fromISO(t, { zone: tz }); if (!d.isValid) d = DateTime.fromFormat(t, 'M/d/yyyy', { zone: tz }); if (!d.isValid) throw new Error('Unreadable date: ' + t); return d.toISODate(); };\nconst toMin = v => { if (typeof v === 'number') return Math.round(v * 1440); const t = String(v ?? '').trim(); const m = t.match(/^(\\d{1,2}):(\\d{2})(?::\\d{2})?\\s*([AaPp][Mm])?$/); if (m) { let h = +m[1]; const ap = (m[3] || '').toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; return h * 60 + +m[2]; } if (/^0?\\.\\d+$/.test(t)) return Math.round(Number(t) * 1440); throw new Error('Unreadable time: ' + t); };\nconst info = r => { const date = normDate(r.Date); const a = toMin(r.Start_Time); const e = String(r.End_Time ?? '').trim() === '' ? a + 30 : toMin(r.End_Time);\n  const st = DateTime.fromISO(date, { zone: tz }).plus({ minutes: a }); const en = DateTime.fromISO(date, { zone: tz }).plus({ minutes: e });\n  return { Appointment_ID: String(r.Appointment_ID).trim(), Doctor_ID: String(r.Doctor_ID || '').trim(), Service_ID: String(r.Service_ID || '').trim(), Date: date, start_iso: st.toISO(), end_iso: en.toISO(), label: st.toFormat('yyyy-MM-dd HH:mm'), status: String(r.Status || '').trim(), past: st <= DateTime.now().setZone(tz), cancelled: isCanc(r) }; };\nconst arWhen = iso => { const d = DateTime.fromISO(iso, { zone: tz }); return d.setLocale('ar').toFormat('cccc d LLLL yyyy') + ' الساعة ' + d.toFormat('HH:mm'); };\n\nconst start = DateTime.fromISO(ctx.start_iso, { zone: tz }); const date = start.toISODate(); const a = start.hour * 60 + start.minute, e = a + ctx.duration;\nconst rows = $input.all().map(i => i.json).filter(r => r && r.Appointment_ID && !isCanc(r) && String(r.Doctor_ID || '').trim() === String(ctx.doctor_id).trim() && String(r.Appointment_ID).trim() !== ctx.old_appointment_id);\nconst clash = rows.filter(r => normDate(r.Date) === date).some(r => { const s = toMin(r.Start_Time); const f = String(r.End_Time ?? '').trim() === '' ? s + ctx.duration : toMin(r.End_Time); return a < f && e > s; });\nreturn [{ json: { ...ctx, proceed: !clash, status: clash ? 'SLOT_TAKEN' : 'OK', patient_message: clash ? 'الموعد ده اتحجز قبل ما نكمل. اطلب المواعيد المتاحة تاني.' : ctx.patient_message } }];\n"
+      },
+      "id": "ec1fdbb4-e473-46b3-a051-4e6df9aa4922",
+      "name": "5B Check Conflicts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "b5c3170c-5223-4c76-956a-0cad2fbd78e0",
+              "leftValue": "={{ $json.proceed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5a2114f9-6e46-4988-9281-5cc643db3197",
+      "name": "5B Slot Free?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2340,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "value": "georgemedhat848@gmail.com",
+          "mode": "list",
+          "cachedResultName": "georgemedhat848@gmail.com"
+        },
+        "returnAll": true,
+        "timeMin": "={{ $('5B Check Conflicts').first().json.start_iso }}",
+        "timeMax": "={{ $('5B Check Conflicts').first().json.end_iso }}",
+        "options": {}
+      },
+      "id": "2ea16c7f-62a8-41da-86a5-57b964abd3b4",
+      "name": "5B Final Calendar Check",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        2600,
+        0
+      ],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "6iWiCz4KXYqMF6DH",
+          "name": "Google Calendar account"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('5B Check Conflicts').first().json;\nconst tagOf = e => { const m = String(e.description || '').match(/doctor_id:\\s*([A-Za-z0-9_-]+)/); return m ? m[1] : null; };\n\nconst ev = $input.all().map(i => i.json).filter(e => e && e.id && e.status !== 'cancelled' && e.transparency !== 'transparent')\n  .filter(e => !String(e.description || '').includes('appointment_id: ' + ctx.old_appointment_id))\n  .filter(e => { const t = tagOf(e); return !t || t === ctx.doctor_id || t.toUpperCase() === 'ALL'; });\nconst free = ev.length === 0;\nreturn [{ json: { ...ctx, proceed: free, status: free ? 'OK' : 'SLOT_TAKEN', patient_message: free ? ctx.patient_message : 'الموعد ده اتحجز قبل ما نكمل. اطلب المواعيد المتاحة تاني.' } }];\n"
+      },
+      "id": "45dab4d2-2c96-4883-b703-08c3ddc62a52",
+      "name": "5B Check Calendar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2860,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "156e61df-6193-47cb-a4b6-1ee1d6e8da08",
+              "leftValue": "={{ $json.proceed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "0a8e9ea6-972f-467b-9400-c2c09b638290",
+      "name": "5B Calendar Free?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        3120,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "value": "georgemedhat848@gmail.com",
+          "mode": "list",
+          "cachedResultName": "georgemedhat848@gmail.com"
+        },
+        "returnAll": true,
+        "timeMin": "={{ $('5B Check Calendar').first().json.old_appointment.start_iso }}",
+        "timeMax": "={{ $('5B Check Calendar').first().json.old_appointment.end_iso }}",
+        "options": {}
+      },
+      "id": "d029062c-e18f-479c-8aa0-b176bffaea61",
+      "name": "5B Find Old Event",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        3380,
+        0
+      ],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "6iWiCz4KXYqMF6DH",
+          "name": "Google Calendar account"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('5B Check Calendar').first().json; const tz = ctx.timezone;\n\nconst cancelledSt = ['cancelled', 'canceled', 'ملغي', 'ملغى'];\nconst isCanc = r => cancelledSt.includes(String(r.Status || '').trim().toLowerCase());\nconst normDate = v => { if (typeof v === 'number') return DateTime.fromISO('1899-12-30', { zone: 'utc' }).plus({ days: Math.floor(v) }).toISODate(); const t = String(v ?? '').trim(); let d = DateTime.fromISO(t, { zone: tz }); if (!d.isValid) d = DateTime.fromFormat(t, 'M/d/yyyy', { zone: tz }); if (!d.isValid) throw new Error('Unreadable date: ' + t); return d.toISODate(); };\nconst toMin = v => { if (typeof v === 'number') return Math.round(v * 1440); const t = String(v ?? '').trim(); const m = t.match(/^(\\d{1,2}):(\\d{2})(?::\\d{2})?\\s*([AaPp][Mm])?$/); if (m) { let h = +m[1]; const ap = (m[3] || '').toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; return h * 60 + +m[2]; } if (/^0?\\.\\d+$/.test(t)) return Math.round(Number(t) * 1440); throw new Error('Unreadable time: ' + t); };\nconst info = r => { const date = normDate(r.Date); const a = toMin(r.Start_Time); const e = String(r.End_Time ?? '').trim() === '' ? a + 30 : toMin(r.End_Time);\n  const st = DateTime.fromISO(date, { zone: tz }).plus({ minutes: a }); const en = DateTime.fromISO(date, { zone: tz }).plus({ minutes: e });\n  return { Appointment_ID: String(r.Appointment_ID).trim(), Doctor_ID: String(r.Doctor_ID || '').trim(), Service_ID: String(r.Service_ID || '').trim(), Date: date, start_iso: st.toISO(), end_iso: en.toISO(), label: st.toFormat('yyyy-MM-dd HH:mm'), status: String(r.Status || '').trim(), past: st <= DateTime.now().setZone(tz), cancelled: isCanc(r) }; };\nconst arWhen = iso => { const d = DateTime.fromISO(iso, { zone: tz }); return d.setLocale('ar').toFormat('cccc d LLLL yyyy') + ' الساعة ' + d.toFormat('HH:mm'); };\n\nconst ev = $input.all().map(i => i.json).filter(e => e && e.id && e.status !== 'cancelled').find(e => String(e.description || '').includes('appointment_id: ' + ctx.old_appointment_id));\nconst dn = ctx.doctor && ctx.doctor.Doctor_Name ? ctx.doctor.Doctor_Name : (ctx.doctor_name || '');\nconst patient_message = 'تم تعديل حجزك' + (dn ? ' مع ' + dn : '') + ' إلى يوم ' + arWhen(ctx.start_iso) + '. رقم الحجز: ' + ctx.old_appointment_id;\nreturn [{ json: { ...ctx, calendar_event_id: ev ? ev.id : null, has_event: !!ev, patient_message } }];\n"
+      },
+      "id": "e618d7e7-5521-4efc-b067-a68f83687c19",
+      "name": "5B Match Old Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3640,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "9d94d706-d654-4d58-af5f-059da5a13109",
+              "leftValue": "={{ $json.has_event }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "846fe660-008c-4174-be98-93382f3be150",
+      "name": "5B Old Event Exists?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        3900,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "calendar": {
+          "__rl": true,
+          "value": "georgemedhat848@gmail.com",
+          "mode": "list",
+          "cachedResultName": "georgemedhat848@gmail.com"
+        },
+        "eventId": "={{ $('5B Match Old Event').first().json.calendar_event_id }}",
+        "updateFields": {
+          "start": "={{ $('5B Match Old Event').first().json.start_iso }}",
+          "end": "={{ $('5B Match Old Event').first().json.end_iso }}"
+        }
+      },
+      "id": "acbb2d6d-eedc-488a-a773-31866a626725",
+      "name": "5B Update Calendar Event",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        4160,
+        0
+      ],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "6iWiCz4KXYqMF6DH",
+          "name": "Google Calendar account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "value": "georgemedhat848@gmail.com",
+          "mode": "list",
+          "cachedResultName": "georgemedhat848@gmail.com"
+        },
+        "start": "={{ $('5B Match Old Event').first().json.start_iso }}",
+        "end": "={{ $('5B Match Old Event').first().json.end_iso }}",
+        "additionalFields": {
+          "description": "={{ 'appointment_id: ' + $('5B Match Old Event').first().json.old_appointment_id + '\\ndoctor_id: ' + $('5B Match Old Event').first().json.doctor_id + '\\npatient_id: ' + $('5B Match Old Event').first().json.patient_id }}",
+          "summary": "={{ 'Appointment - ' + ($('5B Match Old Event').first().json.doctor_name || '') + ' - ' + $('5B Match Old Event').first().json.patient_id }}"
+        }
+      },
+      "id": "1708a66d-0df2-4256-a95b-8088de41973f",
+      "name": "5B Create Calendar Event",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        4160,
+        200
+      ],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "6iWiCz4KXYqMF6DH",
+          "name": "Google Calendar account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "1435522535",
+          "mode": "id",
+          "cachedResultName": "Appoitment"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Appointment_ID": "={{ $('5B Match Old Event').first().json.old_appointment_id }}",
+            "Date": "={{ $('5B Match Old Event').first().json.start_iso.slice(0, 10) }}",
+            "Start_Time": "={{ $('5B Match Old Event').first().json.start_iso.slice(11, 16) }}",
+            "End_Time": "={{ $('5B Match Old Event').first().json.end_iso.slice(11, 16) }}",
+            "Status": "Rescheduled"
+          },
+          "matchingColumns": [
+            "Appointment_ID"
+          ],
+          "schema": [
+            {
+              "id": "Appointment_ID",
+              "displayName": "Appointment_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Patient_ID",
+              "displayName": "Patient_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Doctor_ID",
+              "displayName": "Doctor_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Service_ID",
+              "displayName": "Service_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Start_Time",
+              "displayName": "Start_Time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "End_Time",
+              "displayName": "End_Time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Created_At",
+              "displayName": "Created_At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Cancellation_Reason",
+              "displayName": "Cancellation_Reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "34d4510f-479f-4c1e-8a2d-b3f9ff4147b9",
+      "name": "5B Update Appointment Row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        4420,
+        100
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rCB8rKdefIh4bsA9",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('5B Match Old Event').first().json.Email || '' }}",
+        "subject": "تعديل حجز",
+        "emailType": "text",
+        "message": "={{ $('5B Match Old Event').first().json.patient_message }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "06d1eadb-0fba-4f60-ab43-8ecbb42a165f",
+      "name": "5B Notify Patient (Gmail)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        5200,
+        300
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "5WKMUXR7l4pes7IW",
+          "name": "Gmail account 2"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('5B Match Old Event').first().json.doctor?.Email || '' }}",
+        "subject": "تعديل حجز",
+        "emailType": "text",
+        "message": "={{ 'تم تعديل الحجز رقم ' + $('5B Match Old Event').first().json.old_appointment_id + '\\nمن: ' + $('5B Match Old Event').first().json.old_appointment.label + '\\nإلى: ' + $('5B Match Old Event').first().json.selected_slot.label + ' - ' + $('5B Match Old Event').first().json.preferred_date + '\\npatient_id: ' + $('5B Match Old Event').first().json.patient_id }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "e0a61961-a875-46cf-bc16-eb4a8fcca7a1",
+      "name": "5B Notify Doctor",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        5460,
+        300
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "5WKMUXR7l4pes7IW",
+          "name": "Gmail account 2"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst r = $('5B Match Old Event').first().json;\nconst d = { action: 'RESCHEDULE', appointment_id: r.old_appointment_id, patient_id: r.patient_id, doctor_id: r.doctor_id, old: { start: r.old_appointment.start_iso, end: r.old_appointment.end_iso, status: r.old_appointment.status }, new: { start: r.start_iso, end: r.end_iso, status: 'Rescheduled' },\n  calendar_event_id: r.calendar_event_id, calendar_event_recreated: !r.has_event, request_id: r.request_id, correlation_id: r.correlation_id, execution_id: $execution.id, at: DateTime.now().setZone(r.timezone).toISO() };\nreturn [{ json: { Audit_ID: 'AUD-' + Date.now(), Appointment_ID: d.appointment_id, Recipient_ID: r.patient_id, Recipient_Type: 'AUDIT', Notification_Type: 'AUDIT: RESCHEDULED', Status: 'LOGGED', Sent_At: d.at, Error_Message: JSON.stringify(d) } }];\n"
+      },
+      "id": "20c14ab3-20f4-4c6e-879b-9b679a7560cf",
+      "name": "5B Build Audit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "1520511256",
+          "mode": "id",
+          "cachedResultName": "Error "
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Notification_ID": "={{ $json.Audit_ID }}",
+            "Appointment_ID": "={{ $json.Appointment_ID }}",
+            "Recipient_ID": "={{ $json.Recipient_ID }}",
+            "Recipient_Type": "={{ $json.Recipient_Type }}",
+            "Notification_Type": "={{ $json.Notification_Type }}",
+            "Status": "={{ $json.Status }}",
+            "Sent_At": "={{ $json.Sent_At }}",
+            "Error_Message": "={{ $json.Error_Message }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Notification_ID",
+              "displayName": "Notification_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Appointment_ID",
+              "displayName": "Appointment_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Recipient_ID",
+              "displayName": "Recipient_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Recipient_Type",
+              "displayName": "Recipient_Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Notification_Type",
+              "displayName": "Notification_Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Sent_At",
+              "displayName": "Sent_At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Error_Message",
+              "displayName": "Error_Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "c5637e82-602e-454d-8791-5491786c0662",
+      "name": "5B Write Audit",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        4940,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rCB8rKdefIh4bsA9",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const failed = n => { try { return !!$(n).first().json.error; } catch (e) { return true; } };\nconst ex = n => { try { return $(n).isExecuted; } catch (e) { return false; } };\n\nconst raw = $input.first().json.error; const msg = typeof raw === 'string' ? raw : (raw && (raw.message || raw.description)) || 'unknown error';\nconst ctx = $('5B Validate Input').first().json;\nlet type = 'SHEETS_UNAVAILABLE', note = '';\nif (ex('5B Update Appointment Row')) { type = 'RECONCILIATION_NEEDED'; note = 'Calendar event moved/created for ' + ctx.old_appointment_id + ' but Sheets row NOT updated. '; }\nelse if (ex('5B Update Calendar Event') || ex('5B Create Calendar Event')) { type = 'CALENDAR_UPDATE_FAILED'; note = 'Verify calendar event for ' + ctx.old_appointment_id + ' before retrying. '; }\nelse if (ex('5B Find Old Event') || ex('5B Final Calendar Check')) { type = 'CALENDAR_UNAVAILABLE'; }\nelse if (ex('5B Check Conflicts')) { type = 'DATA_ERROR'; }\nelse if (ex('5B Get Doctor Bookings')) { type = 'SHEETS_UNAVAILABLE'; }\nelse if (ex('5B Select Old Appointment')) { type = 'DATA_ERROR'; }\nreturn [{ json: { Error_ID: 'ERR-' + Date.now(), Error_Type: type, Message: (note + String(msg)).slice(0, 220) + ' | request=' + ctx.request_id + ' | correlation=' + ctx.correlation_id + ' | execution=' + $execution.id + ' | workflow=' + $workflow.name, Appointment_ID: ctx.old_appointment_id || '', Created_At: new Date().toISOString(), patient_message: 'حصلت مشكلة تقنية أثناء تنفيذ الطلب، ومش هأكد العملية قبل ما أتأكد إنها تمت. حد من الفريق هيتواصل معاك.' } }];\n"
+      },
+      "id": "b0383834-9b4d-470a-988f-2c2eba0e5a82",
+      "name": "5B Build Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4680,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "1520511256",
+          "mode": "id",
+          "cachedResultName": "Error "
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Notification_ID": "={{ $json.Error_ID }}",
+            "Appointment_ID": "={{ $json.Appointment_ID }}",
+            "Recipient_ID": "STAFF",
+            "Recipient_Type": "HUMAN_TASK",
+            "Notification_Type": "={{ 'HUMAN_TASK: ' + $json.Error_Type }}",
+            "Status": "OPEN",
+            "Sent_At": "={{ $json.Created_At }}",
+            "Error_Message": "={{ $json.Message }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Notification_ID",
+              "displayName": "Notification_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Appointment_ID",
+              "displayName": "Appointment_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Recipient_ID",
+              "displayName": "Recipient_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Recipient_Type",
+              "displayName": "Recipient_Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Notification_Type",
+              "displayName": "Notification_Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Sent_At",
+              "displayName": "Sent_At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Error_Message",
+              "displayName": "Error_Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "a0a9dc8d-3546-4941-a4b7-05dd45ceb180",
+      "name": "5B Log Error",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        4940,
+        100
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rCB8rKdefIh4bsA9",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const failed = n => { try { return !!$(n).first().json.error; } catch (e) { return true; } };\nconst ex = n => { try { return $(n).isExecuted; } catch (e) { return false; } };\n\nconst inp = $input.first().json;\nconst { available_slots, suggested_alternatives, candidate_slots, selected_slot, doctor, ...base } = $('5B Validate Input').first().json;\nlet out;\nif (ex('5B Notify Doctor')) {\n  const r = $('5B Match Old Event').first().json;\n  out = { ...base, success: true, status: 'RESCHEDULED', appointment_id: r.old_appointment_id, old_slot: r.old_appointment.label, new_start_datetime: r.start_iso, new_end_datetime: r.end_iso, calendar_event_updated: r.has_event, calendar_event_recreated: !r.has_event, audit_logged: !failed('5B Write Audit'),\n    patient_confirmation_email: r.Email ? (failed('5B Notify Patient (Gmail)') ? 'FAILED' : 'SENT') : 'SKIPPED', doctor_notification: r.doctor && r.doctor.Email ? (failed('5B Notify Doctor') ? 'FAILED' : 'SENT') : 'NO_DOCTOR_EMAIL', patient_message: r.patient_message, needs_human: false };\n} else if (ex('5B Log Error')) {\n  const e = $('5B Build Error').first().json;\n  out = { ...base, success: false, status: 'ERROR', error_type: e.Error_Type, appointment_id: e.Appointment_ID || null, needs_human: true, patient_message: e.patient_message };\n} else {\n  out = { ...base, success: false, status: inp.status, appointment_id: inp.old_appointment_id || null, needs_human: false, suggest_rerun_availability: ['SLOT_TAKEN', 'SLOT_NOT_AVAILABLE'].includes(inp.status), patient_message: inp.patient_message };\n}\nreturn [{ json: out }];\n"
+      },
+      "id": "f1f732c7-10c0-4522-8aad-620806029494",
+      "name": "5B Compose Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5720,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "1494013783788583",
+        "recipientPhoneNumber": "={{ $json.whatsapp_chat_id }}",
+        "textBody": "={{ $json.patient_message }}",
+        "additionalFields": {}
+      },
+      "id": "2da842d6-c07b-426f-ad29-5cae9937b49c",
+      "name": "5B Send WhatsApp Message",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        5980,
+        100
+      ],
+      "credentials": {
+        "whatsAppApi": {
+          "id": "4a7B3aux5RNRvAQF",
+          "name": "WhatsApp account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst out = $('5B Compose Result').first().json;\nreturn [{ json: { ...out, patient_whatsapp: $input.first().json.error ? 'FAILED' : 'SENT', completed_at: DateTime.now().setZone(out.timezone || 'Africa/Cairo').toISO() } }];\n"
+      },
+      "id": "79991660-7caf-41a1-b1b5-e5b2a0861299",
+      "name": "5B Return Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6240,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst f = $input.first().json;\nconst e = $('Start').first().json; const msg = String(e.message_text || '');\nconst m = msg.match(/APT-\\d{6}-\\d{4}-[A-Z0-9]{6}/i);\nreturn [{ json: { ...f, intent: 'RESCHEDULE', is_reschedule: true, whatsapp_chat_id: String(e.external_user_id || '').trim(), patient_id: '', appointment_id: m ? m[0].toUpperCase() : '' } }];\n"
+      },
+      "id": "a99d4d93-69bc-4548-ae1e-272e599c282c",
+      "name": "5B Pre Build Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "list",
+          "cachedResultName": "RAG Clinical Dental System.pdf",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Patient",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo/edit#gid=0"
+        },
+        "filtersUI": {
+          "values": []
+        },
+        "options": {}
+      },
+      "id": "4033848e-e396-4d81-824c-87149a0a2906",
+      "name": "5B Pre Find Patient",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        780,
+        400
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rCB8rKdefIh4bsA9",
+          "name": "Google Sheets account"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const req = $('5B Pre Build Request').first().json;\nconst rows = $input.all().map(i => i.json).filter(r => r && r.Patient_ID);\nconst wa = String(req.whatsapp_chat_id || '').trim();\nconst m = wa ? rows.filter(r => String(r['Whats-app_Chat_ID'] ?? '').trim() === wa) : [];\nconst ok = m.length === 1; const p = ok ? m[0] : {};\nreturn [{ json: { ...req, patient_id: ok ? String(p.Patient_ID).trim() : '', Full_Name: ok ? String(p.Full_Name || '').trim() : '', Email: ok ? String(p.Email || '').trim() : '', Phone: ok ? String(p.Phone || '').trim() : '',\n  patient_status: ok ? 'DUPLICATE' : 'UNVERIFIED', precheck_ok: ok, precheck_status: ok ? 'OK' : 'IDENTITY_NOT_VERIFIED', needs_human: m.length > 1, precheck_message: ok ? '' : 'محتاجين نتأكد من هويتك قبل أي تعديل على الحجز. من فضلك تواصل مع العيادة.' } }];\n"
+      },
+      "id": "2767b96b-1691-41fd-8c6f-701efe6a32ef",
+      "name": "5B Pre Verify Patient",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "2328f3bc-43da-4896-ae9e-9236c457d845",
+              "leftValue": "={{ $json.precheck_ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "50e6756d-645b-40fa-99d5-dc0543cfad56",
+      "name": "5B Pre Identity OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1300,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "1435522535",
+          "mode": "id",
+          "cachedResultName": "Appoitment"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "Patient_ID",
+              "lookupValue": "={{ $json.patient_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "071ee236-c032-42ca-bbef-0f633a91a639",
+      "name": "5B Pre Get Appointments",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1560,
+        400
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rCB8rKdefIh4bsA9",
+          "name": "Google Sheets account"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('5B Pre Verify Patient').first().json; const tz = 'Africa/Cairo';\n\nconst cancelledSt = ['cancelled', 'canceled', 'ملغي', 'ملغى'];\nconst isCanc = r => cancelledSt.includes(String(r.Status || '').trim().toLowerCase());\nconst normDate = v => { if (typeof v === 'number') return DateTime.fromISO('1899-12-30', { zone: 'utc' }).plus({ days: Math.floor(v) }).toISODate(); const t = String(v ?? '').trim(); let d = DateTime.fromISO(t, { zone: tz }); if (!d.isValid) d = DateTime.fromFormat(t, 'M/d/yyyy', { zone: tz }); if (!d.isValid) throw new Error('Unreadable date: ' + t); return d.toISODate(); };\nconst toMin = v => { if (typeof v === 'number') return Math.round(v * 1440); const t = String(v ?? '').trim(); const m = t.match(/^(\\d{1,2}):(\\d{2})(?::\\d{2})?\\s*([AaPp][Mm])?$/); if (m) { let h = +m[1]; const ap = (m[3] || '').toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; return h * 60 + +m[2]; } if (/^0?\\.\\d+$/.test(t)) return Math.round(Number(t) * 1440); throw new Error('Unreadable time: ' + t); };\nconst info = r => { const date = normDate(r.Date); const a = toMin(r.Start_Time); const e = String(r.End_Time ?? '').trim() === '' ? a + 30 : toMin(r.End_Time);\n  const st = DateTime.fromISO(date, { zone: tz }).plus({ minutes: a }); const en = DateTime.fromISO(date, { zone: tz }).plus({ minutes: e });\n  return { Appointment_ID: String(r.Appointment_ID).trim(), Doctor_ID: String(r.Doctor_ID || '').trim(), Service_ID: String(r.Service_ID || '').trim(), Date: date, start_iso: st.toISO(), end_iso: en.toISO(), label: st.toFormat('yyyy-MM-dd HH:mm'), status: String(r.Status || '').trim(), past: st <= DateTime.now().setZone(tz), cancelled: isCanc(r) }; };\nconst arWhen = iso => { const d = DateTime.fromISO(iso, { zone: tz }); return d.setLocale('ar').toFormat('cccc d LLLL yyyy') + ' الساعة ' + d.toFormat('HH:mm'); };\n\nconst rows = $input.all().map(i => i.json).filter(r => r && r.Appointment_ID && String(r.Patient_ID || '').trim() === ctx.patient_id);\nconst all = rows.map(info); const wanted = ctx.appointment_id;\nlet status = 'OK', msg = '', old = null;\nif (!wanted) {\n  const up = all.filter(x => !x.cancelled && !x.past);\n  if (!up.length) { status = 'NO_ACTIVE_APPOINTMENT'; msg = 'مفيش حجوزات قادمة على حسابك علشان نعدلها.'; }\n  else { status = up.length > 1 ? 'MULTIPLE_APPOINTMENTS' : 'APPOINTMENT_ID_REQUIRED'; msg = (up.length > 1 ? 'عندك أكتر من حجز. ' : '') + 'ابعت رقم الحجز اللي عايز تعدله مع التاريخ والوقت الجديد:\\n' + up.map(x => '• ' + x.Appointment_ID + ' (' + x.label + ')').join('\\n'); }\n} else {\n  old = all.find(x => x.Appointment_ID === wanted) || null;\n  if (!old) { status = 'APPOINTMENT_NOT_FOUND'; msg = 'مش لاقي حجز بالرقم ده على حسابك.'; }\n  else if (old.cancelled) { status = 'APPOINTMENT_CANCELLED'; msg = 'الحجز ده ملغي، مينفعش نعدله. ممكن تحجز موعد جديد.'; }\n  else if (old.past) { status = 'CANNOT_RESCHEDULE_PAST'; msg = 'مينفعش نعدل حجز ميعاده عدّى.'; }\n}\nif (status === 'OK' && !ctx.preferred_date) { status = 'MISSING_NEW_DATE'; msg = 'ايه التاريخ الجديد اللي عايزه؟ (مثال: 2026-12-08)'; }\nreturn [{ json: { ...ctx, doctor_id: old ? old.Doctor_ID : '', doctor_name: '', precheck_ok: status === 'OK', precheck_status: status, precheck_message: msg } }];\n"
+      },
+      "id": "63524122-dd8f-4a32-aa68-b22691413d81",
+      "name": "5B Pre Resolve Appointment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "79a72f6d-f301-4c4c-a2ca-7088e2a17263",
+              "leftValue": "={{ $json.precheck_ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "fc7e3183-cfc9-4e35-9274-6b7df108f4eb",
+      "name": "5B Pre Ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2080,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst j = $input.first().json; const base = $('5B Pre Build Request').first().json;\nconst msg = j.precheck_message || 'حصلت مشكلة تقنية أثناء تنفيذ الطلب، ومش هأكد العملية قبل ما أتأكد إنها تمت. حد من الفريق هيتواصل معاك.';\nreturn [{ json: { whatsapp_chat_id: base.whatsapp_chat_id, success: false, status: j.precheck_status || 'ERROR', patient_message: msg } }];\n"
+      },
+      "id": "bae5c40c-989b-4799-aa8f-3169d480a9f9",
+      "name": "5B Pre Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2340,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "1494013783788583",
+        "recipientPhoneNumber": "={{ $json.whatsapp_chat_id }}",
+        "textBody": "={{ $json.patient_message }}",
+        "additionalFields": {}
+      },
+      "id": "94015da2-ee3d-4518-8d74-1188f83c0188",
+      "name": "5B Pre Send WhatsApp",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        2600,
+        600
+      ],
+      "credentials": {
+        "whatsAppApi": {
+          "id": "4a7B3aux5RNRvAQF",
+          "name": "WhatsApp account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "103a7eb8-036e-428b-aa5b-1563f5c394c6",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "f9e10cf5-8fee-40c5-a1d1-b0eacc24ed37",
+      "name": "Route Request",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "98f855d7-5ed2-40fc-b486-9cd0a561339c",
+                    "leftValue": "={{ $json.is_reschedule === true && $json.availability_status !== undefined }}",
+                    "rightValue": true,
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "RESCHEDULE APPLY"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "283a8380-f69a-4d59-b6ad-d74b5f0ab827",
+                    "leftValue": "={{ $json.intent === 'CANCEL' }}",
+                    "rightValue": true,
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "CANCEL"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "e405a667-160b-47cd-901f-8503dd69123c",
+                    "leftValue": "={{ $json.intent === 'RESCHEDULE' }}",
+                    "rightValue": true,
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "RESCHEDULE CHECK"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "13276f23-7d40-4a77-bcca-683be7bafdc5",
+      "name": "Call M3 - Doctor Availability",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2340,
+        400
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "M3 - Doctor Availability"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "4ffdcc67-e223-4b9a-abe3-18b9a17859bb",
+      "name": "Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -280
+      ],
+      "parameters": {
+        "content": "## Module 5 - Cancel and Reschedule\n3 entry paths, chosen by Route Request:\n1. CANCEL (from M1)\n2. RESCHEDULE CHECK (from M1) -> M3\n3. RESCHEDULE APPLY (back from M3)",
+        "height": 220,
+        "width": 440
+      }
+    }
+  ],
+  "connections": {
+    "5A Validate Input": {
+      "main": [
+        [
+          {
+            "node": "5A Input Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Input Valid?": {
+      "main": [
+        [
+          {
+            "node": "5A Find Patient",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5A Compose Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Get Patient Appointments": {
+      "main": [
+        [
+          {
+            "node": "5A Select Appointment",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5A Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Select Appointment": {
+      "main": [
+        [
+          {
+            "node": "5A Can Cancel?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5A Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Can Cancel?": {
+      "main": [
+        [
+          {
+            "node": "5A Get Doctor",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5A Compose Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Get Doctor": {
+      "main": [
+        [
+          {
+            "node": "5A Find Calendar Event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5A Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Find Calendar Event": {
+      "main": [
+        [
+          {
+            "node": "5A Match Event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5A Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Match Event": {
+      "main": [
+        [
+          {
+            "node": "5A Event Exists?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Event Exists?": {
+      "main": [
+        [
+          {
+            "node": "5A Delete Calendar Event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5A Update Appointment Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Delete Calendar Event": {
+      "main": [
+        [
+          {
+            "node": "5A Update Appointment Status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5A Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Update Appointment Status": {
+      "main": [
+        [
+          {
+            "node": "5A Build Audit",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5A Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Build Audit": {
+      "main": [
+        [
+          {
+            "node": "5A Write Audit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Write Audit": {
+      "main": [
+        [
+          {
+            "node": "5A Notify Patient (Gmail)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Notify Patient (Gmail)": {
+      "main": [
+        [
+          {
+            "node": "5A Notify Doctor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Notify Doctor": {
+      "main": [
+        [
+          {
+            "node": "5A Compose Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Build Error": {
+      "main": [
+        [
+          {
+            "node": "5A Log Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Log Error": {
+      "main": [
+        [
+          {
+            "node": "5A Compose Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Compose Result": {
+      "main": [
+        [
+          {
+            "node": "5A Send WhatsApp Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Send WhatsApp Message": {
+      "main": [
+        [
+          {
+            "node": "5A Return Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Build Request": {
+      "main": [
+        [
+          {
+            "node": "5A Validate Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Find Patient": {
+      "main": [
+        [
+          {
+            "node": "5A Verify Patient",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5A Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Verify Patient": {
+      "main": [
+        [
+          {
+            "node": "5A Identity OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A Identity OK?": {
+      "main": [
+        [
+          {
+            "node": "5A Get Patient Appointments",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5A Compose Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Validate Input": {
+      "main": [
+        [
+          {
+            "node": "5B Input Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Input Valid?": {
+      "main": [
+        [
+          {
+            "node": "5B Get Patient Appointments",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5B Compose Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Get Patient Appointments": {
+      "main": [
+        [
+          {
+            "node": "5B Select Old Appointment",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5B Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Select Old Appointment": {
+      "main": [
+        [
+          {
+            "node": "5B Can Reschedule?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5B Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Can Reschedule?": {
+      "main": [
+        [
+          {
+            "node": "5B Get Doctor Bookings",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5B Compose Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Get Doctor Bookings": {
+      "main": [
+        [
+          {
+            "node": "5B Check Conflicts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5B Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Check Conflicts": {
+      "main": [
+        [
+          {
+            "node": "5B Slot Free?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5B Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Slot Free?": {
+      "main": [
+        [
+          {
+            "node": "5B Final Calendar Check",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5B Compose Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Final Calendar Check": {
+      "main": [
+        [
+          {
+            "node": "5B Check Calendar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5B Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Check Calendar": {
+      "main": [
+        [
+          {
+            "node": "5B Calendar Free?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Calendar Free?": {
+      "main": [
+        [
+          {
+            "node": "5B Find Old Event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5B Compose Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Find Old Event": {
+      "main": [
+        [
+          {
+            "node": "5B Match Old Event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5B Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Match Old Event": {
+      "main": [
+        [
+          {
+            "node": "5B Old Event Exists?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Old Event Exists?": {
+      "main": [
+        [
+          {
+            "node": "5B Update Calendar Event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5B Create Calendar Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Update Calendar Event": {
+      "main": [
+        [
+          {
+            "node": "5B Update Appointment Row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5B Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Create Calendar Event": {
+      "main": [
+        [
+          {
+            "node": "5B Update Appointment Row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5B Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Update Appointment Row": {
+      "main": [
+        [
+          {
+            "node": "5B Build Audit",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5B Build Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Build Audit": {
+      "main": [
+        [
+          {
+            "node": "5B Write Audit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Write Audit": {
+      "main": [
+        [
+          {
+            "node": "5B Notify Patient (Gmail)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Notify Patient (Gmail)": {
+      "main": [
+        [
+          {
+            "node": "5B Notify Doctor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Notify Doctor": {
+      "main": [
+        [
+          {
+            "node": "5B Compose Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Build Error": {
+      "main": [
+        [
+          {
+            "node": "5B Log Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Log Error": {
+      "main": [
+        [
+          {
+            "node": "5B Compose Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Compose Result": {
+      "main": [
+        [
+          {
+            "node": "5B Send WhatsApp Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Send WhatsApp Message": {
+      "main": [
+        [
+          {
+            "node": "5B Return Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Pre Build Request": {
+      "main": [
+        [
+          {
+            "node": "5B Pre Find Patient",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Pre Find Patient": {
+      "main": [
+        [
+          {
+            "node": "5B Pre Verify Patient",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5B Pre Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Pre Verify Patient": {
+      "main": [
+        [
+          {
+            "node": "5B Pre Identity OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Pre Identity OK?": {
+      "main": [
+        [
+          {
+            "node": "5B Pre Get Appointments",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5B Pre Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Pre Get Appointments": {
+      "main": [
+        [
+          {
+            "node": "5B Pre Resolve Appointment",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5B Pre Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Pre Resolve Appointment": {
+      "main": [
+        [
+          {
+            "node": "5B Pre Ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Pre Ready?": {
+      "main": [
+        [
+          {
+            "node": "Call M3 - Doctor Availability",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5B Pre Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B Pre Reply": {
+      "main": [
+        [
+          {
+            "node": "5B Pre Send WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Route Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Request": {
+      "main": [
+        [
+          {
+            "node": "5B Validate Input",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5A Build Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5B Pre Build Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "timezone": "Africa/Cairo",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  }
+}

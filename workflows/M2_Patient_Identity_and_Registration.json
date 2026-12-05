@@ -1,0 +1,1003 @@
+{
+  "name": "M2 - Patient Identity and Registration",
+  "nodes": [
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "phoneNumberId": "={{ $('Start').first().json.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('Start').first().json.external_user_id }}",
+        "message": "={{ (() => {\n  const text = $('Start').first().json.message_text || '';\n  const ar = /[\\u0600-\\u06FF]/.test(text);\n  if (ar) {\n    return 'أهلاً بيك في العيادة، يسعدنا جداً نساعدك تحجز موعدك.\\n\\n' +\n      'من فضلك ابعتلي البيانات دي في رسالة واحدة، كل معلومة في سطر لوحدها وبنفس الترتيب:\\n\\n' +\n      '1. اسمك بالكامل\\n' +\n      '2. رقم موبايلك (مثال: 01012345678)\\n' +\n      '3. الإيميل (Gmail)\\n' +\n      '4. اسم الدكتور\\n' +\n      '5. التاريخ (مثال: 2026-11-25)\\n' +\n      '6. الوقت (مثال: 10:30)\\n\\n' +\n      'شكراً ليك!';\n  }\n  return 'Welcome to our clinic! We are happy to help you book your appointment.\\n\\n' +\n    'Please send these details in one message, each on its own line and in this order:\\n\\n' +\n    '1. Your full name\\n' +\n    '2. Your mobile number (e.g. 01012345678)\\n' +\n    '3. Your email (Gmail)\\n' +\n    '4. Doctor name\\n' +\n    '5. Date (e.g. 2026-11-25)\\n' +\n    '6. Time (e.g. 10:30)\\n\\n' +\n    'Thank you!';\n})() }}",
+        "responseType": "customForm",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Name",
+              "placeholder": "your full name",
+              "defaultValue": "=",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Phone",
+              "placeholder": "Your number",
+              "defaultValue": "=",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Email",
+              "fieldType": "email",
+              "placeholder": "Your email",
+              "defaultValue": "=",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Doctor Name",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "د. ليلى منصور"
+                  },
+                  {
+                    "option": "د. مارك حنين"
+                  },
+                  {
+                    "option": "د. أحمد شريف"
+                  },
+                  {
+                    "option": "د. مريم عادل"
+                  },
+                  {
+                    "option": "د. بيتر فؤاد"
+                  },
+                  {
+                    "option": "د. نادين سمير"
+                  },
+                  {
+                    "option": "د. يوسف حمدي"
+                  },
+                  {
+                    "option": "د. سارة نبيل"
+                  },
+                  {
+                    "option": "د. مينا عاطف"
+                  },
+                  {
+                    "option": "د. كريم محمود"
+                  },
+                  {
+                    "option": "د. رنا أشرف"
+                  },
+                  {
+                    "option": "د. جورج مجدي"
+                  },
+                  {
+                    "option": "د. ياسمين خالد"
+                  },
+                  {
+                    "option": "د. شادي وائل"
+                  },
+                  {
+                    "option": "د. نانسي فريد"
+                  },
+                  {
+                    "option": "د. عمرو طارق"
+                  },
+                  {
+                    "option": "د. دينا سامح"
+                  },
+                  {
+                    "option": "د. مينا نبيل"
+                  },
+                  {
+                    "option": "د. فادي عادل"
+                  },
+                  {
+                    "option": "د. ملك حسام"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Date",
+              "fieldType": "date",
+              "defaultValue": "=",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Time",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "10:00"
+                  },
+                  {
+                    "option": "10:30"
+                  },
+                  {
+                    "option": "11:00"
+                  },
+                  {
+                    "option": "11:30"
+                  },
+                  {
+                    "option": "12:00"
+                  },
+                  {
+                    "option": "12:30"
+                  },
+                  {
+                    "option": "13:00"
+                  },
+                  {
+                    "option": "13:30"
+                  },
+                  {
+                    "option": "14:00"
+                  },
+                  {
+                    "option": "14:30"
+                  },
+                  {
+                    "option": "15:00"
+                  },
+                  {
+                    "option": "15:30"
+                  },
+                  {
+                    "option": "16:00"
+                  },
+                  {
+                    "option": "16:30"
+                  },
+                  {
+                    "option": "17:00"
+                  },
+                  {
+                    "option": "17:30"
+                  }
+                ]
+              },
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b15a57a0-af22-4e2d-aa70-a3a21736d389",
+      "name": "Ask Patient Details (Form)",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        260,
+        0
+      ],
+      "webhookId": "5d5562de-5077-49e7-8575-6a2eba38ef5c",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "4a7B3aux5RNRvAQF",
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst input = $input.first().json;\n\n// Form data\nconst form = input.data || {};\n\n// Patient name\nconst Full_Name = String(\n  form.Name || input.Full_Name || ''\n).trim();\n\n// Phone number\nlet Phone = String(\n  form.Phone ?? input.Phone ?? ''\n).trim();\n\nPhone = Phone.replace(/[\\s()+-]/g, '');\n\nif (/^1[0125]\\d{8}$/.test(Phone)) {\n  Phone = '0' + Phone;\n} else if (/^20?1[0125]\\d{8}$/.test(Phone)) {\n  Phone = Phone.replace(/^20?/, '0');\n}\n\n// Email\nconst Email = String(\n  form.Email || input.Email || ''\n).trim().toLowerCase();\n\n// Doctor name\nconst doctor_name = String(\n  form['Doctor Name'] ||\n  form.Doctor ||\n  input.doctor_name ||\n  ''\n).trim();\n\n// Preferred date\nconst preferred_date = String(\n  form.Date || input.preferred_date || ''\n).trim();\n\n// Preferred time\nconst preferred_time = String(\n  form.Time || input.preferred_time || ''\n).trim();\n\n// Time when patient submitted the form\nconst respondedAt = String(\n  form.respondedAt || input.respondedAt || ''\n).trim();\n\n// Return normalized data\nreturn [\n  {\n    json: {\n      ...input,\n      Full_Name,\n      Phone,\n      Email,\n      doctor_name,\n      preferred_date,\n      preferred_time,\n      respondedAt\n    }\n  }\n];\n"
+      },
+      "id": "05c4c953-267f-454b-9825-0e848fece39b",
+      "name": "Read Form Answers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst data = $input.first().json;\n\n// Read form data\nconst form = data.data || data.response || data;\n\n// Get patient information\nconst Full_Name = String(\n  form.Full_Name || form.Name ||\n  data.Full_Name || data.Name || ''\n).trim();\n\nlet Phone = String(\n  form.Phone || form.phone ||\n  data.Phone || data.phone || ''\n).trim();\n\nconst Email = String(\n  form.Email || form.email ||\n  data.Email || data.email || ''\n).trim().toLowerCase();\n\n// Get booking information\nconst doctor_name = String(\n  form.doctor_name || form.Doctor ||\n  data.doctor_name || data.Doctor || ''\n).trim();\n\nconst preferred_date = String(\n  form.preferred_date || form.Date ||\n  data.preferred_date || data.Date || ''\n).trim();\n\nconst preferred_time = String(\n  form.preferred_time || form.Time ||\n  data.preferred_time || data.Time || ''\n).trim();\n\n// Normalize phone\nPhone = Phone.replace(/[\\s()-]/g, '');\n\nif (Phone.startsWith('+20')) {\n  Phone = '0' + Phone.slice(3);\n} else if (Phone.startsWith('20') && Phone.length === 12) {\n  Phone = '0' + Phone.slice(2);\n}\n\n// Validation\nconst validation_errors = [];\n\n// Full name: first and last\nconst nameParts = Full_Name.split(/\\s+/).filter(Boolean);\n\nif (\n  nameParts.length < 2 ||\n  nameParts.some(part => part.length < 2)\n) {\n  validation_errors.push(\n    'Please enter your first and last name.'\n  );\n}\n\n// Egyptian mobile number\nif (!/^01[0125]\\d{8}$/.test(Phone)) {\n  validation_errors.push(\n    'Phone number must be 11 digits and start with 010, 011, 012, or 015.'\n  );\n}\n\n// Gmail validation\nif (!/^[a-zA-Z0-9._%+-]+@gmail\\.com$/.test(Email)) {\n  validation_errors.push(\n    'Please enter a valid Gmail address ending with @gmail.com.'\n  );\n}\n\n// Overall validation result\nconst is_valid = validation_errors.length === 0;\n\n// Return\nreturn [\n  {\n    json: {\n      ...data,\n\n      Full_Name,\n      Phone,\n      Email,\n\n      doctor_name,\n      preferred_date,\n      preferred_time,\n\n      is_valid,\n      validation_errors\n    }\n  }\n];\n"
+      },
+      "id": "ba7421fb-77d0-4fec-8774-e2f017d33ef8",
+      "name": "Validate Patient Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "2559b73e-f32f-4065-8915-6a21cf78de26",
+              "leftValue": "={{ $json.is_valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e4bfa6c0-5451-4566-a049-f135c4cf79bb",
+      "name": "Is Data Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1040,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e6d498b9-5f32-418a-8de9-2a736e11488c",
+              "name": "patient_status",
+              "value": "INVALID",
+              "type": "string"
+            },
+            {
+              "id": "96c2b480-5ec3-4c02-b972-07b668b584fa",
+              "name": "validation_errors",
+              "value": "={{ $json.validation_errors }}",
+              "type": "array"
+            },
+            {
+              "id": "cf34bb45-f138-4ed8-b059-c1ae61fc3afe",
+              "name": "patient_id",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e5fca373-5100-4d4e-821a-aac180a7e0f0",
+      "name": "Validation Error Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1300,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "list",
+          "cachedResultName": "RAG Clinical Dental System.pdf",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Patient",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo/edit#gid=0"
+        },
+        "filtersUI": {
+          "values": []
+        },
+        "options": {
+          "returnFirstMatch": false
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1300,
+        0
+      ],
+      "id": "4f6c52fa-de2c-40a8-ad6b-3c5f72211d73",
+      "name": "Get Patients",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rCB8rKdefIh4bsA9",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst validated = $('Validate Patient Data').first().json;\n\n// Get WhatsApp ID directly from WhatsApp Trigger\nconst trigger = $('Start').first().json;\n\nconst incomingWhatsAppId = String(\n  trigger.external_user_id ||\n  ''\n).trim();\n\n// Prepare input data\nconst input = {\n  ...validated,\n  Full_Name: validated.Name || validated.Full_Name || ''\n};\n\n// Get patients from Google Sheets\nconst patients = $input.all().map(item => item.json);\n\n// Missing WhatsApp ID\nif (!incomingWhatsAppId) {\n  return [{\n    json: {\n      ...input,\n      match_status: 'REVIEW',\n      patient_status: 'REVIEW',\n      patient_id: '',\n      can_proceed: false,\n      validation_errors: [\n        'WhatsApp Chat ID is missing from WhatsApp Trigger.'\n      ]\n    }\n  }];\n}\n\n// Find matching WhatsApp IDs\nconst matchingPatients = patients.filter(patient => {\n  const sheetWhatsAppId = String(\n    patient['Whats-app_Chat_ID'] ?? ''\n  ).trim();\n\n  return sheetWhatsAppId === incomingWhatsAppId;\n});\n\n// Existing WhatsApp ID = DUPLICATE\nif (matchingPatients.length > 0) {\n  return [{\n    json: {\n      ...input,\n      match_status: 'DUPLICATE',\n      patient_status: 'DUPLICATE',\n      patient_id: matchingPatients[0].Patient_ID || '',\n      duplicate_count: matchingPatients.length,\n      duplicate_rows: matchingPatients.map(p => p.row_number),\n      whatsapp_chat_id: incomingWhatsAppId,\n      can_proceed: false,\n      validation_errors: [\n        'WhatsApp Chat ID already exists in Patients sheet.'\n      ]\n    }\n  }];\n}\n\n// New WhatsApp ID = NEW\nreturn [{\n  json: {\n    ...input,\n    match_status: 'NEW',\n    patient_status: 'NEW',\n    patient_id: '',\n    whatsapp_chat_id: incomingWhatsAppId,\n    can_proceed: true,\n    validation_errors: []\n  }\n}];\n"
+      },
+      "id": "6f02e0d3-512c-4956-8574-6df294933548",
+      "name": "Check Existing Patient",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.patient_status }}",
+                    "rightValue": "=NEW",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "a891e5da-3ada-4db0-b121-b29efa32d650"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "NEW PATIENT"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "7ec0e17e-438f-43fb-b26b-b641031038ff",
+                    "leftValue": "={{ $json.match_status }}",
+                    "rightValue": "DUPLICATE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "DUPLICATE"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "c517083e-7bd8-426a-9577-c04013b53c52",
+                    "leftValue": "={{ $json.match_status }}",
+                    "rightValue": "REVIEW",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "REVIEW PATIENT"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "9e92bf98-b1b8-47ca-a91b-a02ef57da134",
+      "name": "Patient Match Status",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        1820,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\n\nconst patientId =\n  'PAT-' +\n  Date.now() +\n  '-' +\n  Math.floor(Math.random() * 10000);\n\nreturn [{\n  json: {\n    ...data,\n    Patient_ID: patientId\n  }\n}];"
+      },
+      "id": "d173ad85-ace6-4f34-a2a4-ccba4b8b8e28",
+      "name": "Generate Patient ID",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "list",
+          "cachedResultName": "RAG Clinical Dental System.pdf",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Patient",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Patient_ID": "={{ $json.Patient_ID }}",
+            "Phone": "={{ $json.Phone }}",
+            "Full_Name": "={{ $json.Full_Name }}",
+            "Email": "={{ $json.Email }}",
+            "Whats-app_Chat_ID": "={{ $('Start').first().json.external_user_id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Patient_ID",
+              "displayName": "Patient_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Full_Name",
+              "displayName": "Full_Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Whats-app_Chat_ID",
+              "displayName": "Whats-app_Chat_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "f58d4c75-217c-4a79-a417-6c72895a56ba",
+      "name": "Create Patient Record",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2340,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "rCB8rKdefIh4bsA9",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0e170718-e9d3-4770-8fd0-089945834024",
+              "name": "Patient_ID",
+              "value": "={{ $('Generate Patient ID').first().json.Patient_ID }}",
+              "type": "string"
+            },
+            {
+              "id": "e7398eff-b066-454a-98f7-e1e4b0009df5",
+              "name": "Full_Name",
+              "value": "={{ $('Check Existing Patient').item.json.Full_Name }}",
+              "type": "string"
+            },
+            {
+              "id": "304efd5e-be57-42d2-8c71-8e8c0db96a1a",
+              "name": "Phone",
+              "value": "={{ $('Generate Patient ID').item.json.Phone }}",
+              "type": "string"
+            },
+            {
+              "id": "df63765c-0fa5-4379-a9c1-b012c1d8baa5",
+              "name": "Email",
+              "value": "={{ $('Generate Patient ID').item.json.Email }}",
+              "type": "string"
+            },
+            {
+              "id": "117bb1a0-61a4-4e6a-bd86-c778602133b9",
+              "name": "Telegram_Chat_ID",
+              "value": "={{ $('Generate Patient ID').item.json.Whatsapp_Chat_ID }}",
+              "type": "string"
+            },
+            {
+              "id": "15c660c9-c9b4-445f-92f1-f00fda3f1bda",
+              "name": "patient_status",
+              "value": "NEW",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "9ccd0bc0-5bdd-44d7-8e8c-8ed3dcdf9832",
+      "name": "Return New Patient",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2600,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "55111027-401b-4d5a-b95b-1006e5d1ba09",
+              "name": "Patient_ID",
+              "value": "={{ $json.patient_id }}",
+              "type": "string"
+            },
+            {
+              "id": "3815bbc0-430b-4d4e-8aba-d6f03ca99052",
+              "name": "Full_Name",
+              "value": "={{ $json.Full_Name }}",
+              "type": "string"
+            },
+            {
+              "id": "f4861c5b-95cd-4dac-8939-2eff9a0e1592",
+              "name": "Phone",
+              "value": "={{ $json.Phone }}",
+              "type": "string"
+            },
+            {
+              "id": "d2591c33-6aec-4d64-bc74-a23a79acecc6",
+              "name": "Email",
+              "value": "={{ $json.Email }}",
+              "type": "string"
+            },
+            {
+              "id": "13191aff-0ca9-412c-a960-af26bb11c224",
+              "name": "Telegram_Chat_ID",
+              "value": "={{ $json.Whatsapp_Chat_ID }}",
+              "type": "string"
+            },
+            {
+              "id": "0cb8d773-4cb3-4979-995a-f0e7a2f4c67b",
+              "name": "patient_status",
+              "value": "EXISTING",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "bffd476f-4242-4d8b-98f9-0f410c366e58",
+      "name": "Return Existing Patient",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2080,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "66dc3dcc-bb36-4a68-a7e2-f39482eef0de",
+              "name": "patient_status",
+              "value": "REVIEW",
+              "type": "string"
+            },
+            {
+              "id": "fd34de66-06cd-482f-9861-b3fc0fa43a5d",
+              "name": "Patient_ID",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "43eebb21-bb78-4dca-8c7a-42e817216f04",
+              "name": "validation_errors",
+              "value": "={{ $json.validation_errors }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f79c8574-63ce-4ee6-ab9f-87ca5dc6b4cf",
+      "name": "Staff Review Required",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2080,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "1503017456217707",
+        "recipientPhoneNumber": "={{ $('Start').first().json.external_user_id }}",
+        "textBody": "أهلًا بيك يا جورج،\n\nأثناء مراجعة بيانات التسجيل، لاحظنا وجود أكثر من سجل مرتبط برقم الهاتف الخاص بيك.\n\nعلشان نضمن استخدام بياناتك الصحيحة، محتاجين مراجعة بسيطة من فريق العيادة قبل استكمال الحجز.\n\nطلب الحجز الخاص بيك محفوظ، وهنكمل إجراءات التأكد من الموعد بعد مراجعة البيانات.\n\nشكرًا لتفهمك ❤️",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        2340,
+        200
+      ],
+      "id": "cc542060-6eb0-4229-986e-a8542c9409ff",
+      "name": "Send Patient Notice",
+      "webhookId": "b0584261-7b3b-4247-a79a-3b5087771c3b",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "4a7B3aux5RNRvAQF",
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "par-0-doctor-id",
+              "name": "doctor_id",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "par-1-doctor-name",
+              "name": "doctor_name",
+              "value": "={{ $('Read Form Answers').first().json.doctor_name }}",
+              "type": "string"
+            },
+            {
+              "id": "par-2-preferred-date",
+              "name": "preferred_date",
+              "value": "={{ $('Read Form Answers').first().json.preferred_date }}",
+              "type": "string"
+            },
+            {
+              "id": "par-3-preferred-time",
+              "name": "preferred_time",
+              "value": "={{ $('Read Form Answers').first().json.preferred_time }}",
+              "type": "string"
+            },
+            {
+              "id": "par-4-lang",
+              "name": "lang",
+              "value": "={{ $('Read Form Answers').first().json.lang }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "e4681a78-40d7-43e3-8750-4b7c02ac6366",
+      "name": "Prepare Availability Request",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2860,
+        160
+      ]
+    },
+    {
+      "id": "fc44b4d6-0363-4eb6-b0e5-a628f532aad5",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "aaaab029-5b17-451e-aad7-025e737a8c2f",
+      "name": "Call M3 - Doctor Availability",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3120,
+        160
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "M3 - Doctor Availability"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "d774b9d7-8911-48ec-9538-524293d44784",
+      "name": "Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -280
+      ],
+      "parameters": {
+        "content": "## Module 2 - Patient Identity and Registration\nInput: from M1 (external_user_id, message_text, phone_number_id).\nCollect details -> validate -> find or create patient -> M3.",
+        "height": 220,
+        "width": 440
+      }
+    }
+  ],
+  "connections": {
+    "Ask Patient Details (Form)": {
+      "main": [
+        [
+          {
+            "node": "Read Form Answers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Form Answers": {
+      "main": [
+        [
+          {
+            "node": "Validate Patient Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Patient Data": {
+      "main": [
+        [
+          {
+            "node": "Is Data Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Data Valid?": {
+      "main": [
+        [
+          {
+            "node": "Get Patients",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Validation Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Existing Patient": {
+      "main": [
+        [
+          {
+            "node": "Patient Match Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Patient Match Status": {
+      "main": [
+        [
+          {
+            "node": "Generate Patient ID",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Availability Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Staff Review Required",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Return Existing Patient",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Return Existing Patient": {
+      "main": [
+        [
+          {
+            "node": "Prepare Availability Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Availability Request": {
+      "main": [
+        [
+          {
+            "node": "Call M3 - Doctor Availability",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Patient Record": {
+      "main": [
+        [
+          {
+            "node": "Return New Patient",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Return New Patient": {
+      "main": [
+        [
+          {
+            "node": "Prepare Availability Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Staff Review Required": {
+      "main": [
+        [
+          {
+            "node": "Send Patient Notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validation Error Response": {
+      "main": [
+        [
+          {
+            "node": "Send Patient Notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Patients": {
+      "main": [
+        [
+          {
+            "node": "Check Existing Patient",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Patient ID": {
+      "main": [
+        [
+          {
+            "node": "Create Patient Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Ask Patient Details (Form)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "timezone": "Africa/Cairo",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  }
+}
