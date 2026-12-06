@@ -1,0 +1,396 @@
+{
+  "name": "My workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "a3966ea4-72e4-4742-b07d-1563ceeba8b6",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "list",
+          "cachedResultName": "Clinical Booking Followup",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1435522535,
+          "mode": "list",
+          "cachedResultName": "Appoitment",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo/edit#gid=1435522535"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        192,
+        0
+      ],
+      "id": "26248217-507c-4462-95b2-81918b8350c6",
+      "name": "Get row(s) in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "XcxuSKkT333ZQRwT",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nconst results = [];\n\nfor (const item of items) {\n  const data = item.json;\n\n  const status = String(data.Status || \"\").toLowerCase();\n\n  if (status === \"confirmed\" || status === \"cancelled\") {\n    results.push({\n      json: {\n        appointment_id: data.Appointment_ID,\n        patient_id: data.Patient_ID,\n        doctor_id: data.Doctor_ID,\n        date: data.Date,\n        start_time: data.Start_Time,\n        end_time: data.End_Time,\n        status: data.Status,\n        cancellation_reason: data.Cancellation_Reason || \"\",\n        reminder_type: status === \"confirmed\"\n          ? \"appointment_reminder\"\n          : \"cancellation_notification\"\n      }\n    });\n  }\n}\n\nreturn results;\n\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        464,
+        0
+      ],
+      "id": "9a11b08a-d539-4b28-bfa9-4767e87de523",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "jsCode": "const now = new Date();\nconst dueReminders = [];\n\nfor (const item of $input.all()) {\n  const data = item.json;\n\n  // قراءة الحالة وتجاهل الملغي أو المكتمل\n  const status = String(data.Status ?? data.status ?? '').trim().toLowerCase();\n  if (!status || status === 'cancelled' || status === 'canceled' || status === 'completed') {\n    continue;\n  }\n\n  // قراءة التاريخ والوقت وتنسيقهما بشكل صحيح (مثال: 2026-12-6 و 19:00)\n  let rawDate = String(data.Date ?? data.date ?? '').trim();\n  let rawTime = String(data.Start_Time ?? data.start_time ?? data.start_datetime ?? '').trim();\n\n  if (!rawDate) {\n    continue;\n  }\n\n  // لو التاريخ جاي ISO كامل زي 2026-12-06T19:00:00\n  if (rawDate.includes('T')) {\n    rawDate = rawDate.split('T')[0];\n  }\n\n  // ظبط أصفار اليوم والشهر لو ناقصة (مثلاً 2026-12-6 -> 2026-12-06)\n  const dateParts = rawDate.split(/[-/]/);\n  if (dateParts.length === 3) {\n    const y = dateParts[0];\n    const m = String(dateParts[1]).padStart(2, '0');\n    const d = String(dateParts[2]).padStart(2, '0');\n    rawDate = `${y}-${m}-${d}`;\n  }\n\n  // ظبط الوقت (مثلاً 19:00 أو 7:00 PM)\n  let time24 = '09:00:00';\n  if (rawTime) {\n    if (rawTime.includes('T')) {\n      rawTime = rawTime.split('T')[1].replace('Z', '');\n    }\n    const ampmMatch = rawTime.match(/^(\\d{1,2}):(\\d{2})(?::(\\d{2}))?\\s*(AM|PM)?$/i);\n    if (ampmMatch) {\n      let hours = parseInt(ampmMatch[1], 10);\n      const minutes = String(ampmMatch[2]).padStart(2, '0');\n      const seconds = String(ampmMatch[3] || '00').padStart(2, '0');\n      const period = (ampmMatch[4] || '').toUpperCase();\n\n      if (period === 'PM' && hours < 12) hours += 12;\n      if (period === 'AM' && hours === 12) hours = 0;\n\n      time24 = `${String(hours).padStart(2, '0')}:${minutes}:${seconds}`;\n    } else {\n      const tParts = rawTime.split(':');\n      const h = String(tParts[0] || '00').padStart(2, '0');\n      const min = String(tParts[1] || '00').padStart(2, '0');\n      const sec = String(tParts[2] || '00').padStart(2, '0');\n      time24 = `${h}:${min}:${sec}`;\n    }\n  }\n\n  // حساب الموعد بتوقيت مصر (+02:00 في الشتاء / +03:00 في الصيف — نختبر الفارق بدقة)\n  const apptDateTime = new Date(`${rawDate}T${time24}+02:00`);\n  if (isNaN(apptDateTime.getTime())) {\n    continue;\n  }\n\n  const diffHours = (apptDateTime.getTime() - now.getTime()) / (1000 * 60 * 60);\n\n  // نافذة مرنة للاختبار: أي موعد قادم خلال 48 ساعة يطلع reminder_2h أو reminder_24h\n  let reminderType = null;\n  if (diffHours > 0 && diffHours <= 48) {\n    reminderType = diffHours <= 12 ? 'reminder_2h' : 'reminder_24h';\n  }\n\n  if (reminderType) {\n    const appointmentId = String(\n      data.Appointment_ID ?? data.appointment_id ?? ''\n    ).trim();\n\n    dueReminders.push({\n      json: {\n        ...data,\n        appointment_id: appointmentId,\n        reminder_type: reminderType,\n        reminder_key: `${appointmentId}_${reminderType}`,\n        diff_hours: Number(diffHours.toFixed(2)),\n        checked_at: now.toISOString(),\n      },\n    });\n  }\n}\n\nreturn dueReminders;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        656,
+        0
+      ],
+      "id": "69f1ad30-938d-4bbe-b225-5a6c9dd4299d",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "list",
+          "cachedResultName": "Clinical Booking Followup",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 310557510,
+          "mode": "list",
+          "cachedResultName": "Message-Log",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo/edit#gid=310557510"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        800,
+        0
+      ],
+      "id": "16ffbcbc-6cb8-4e44-8f6e-c1544803bce4",
+      "name": "Get row(s) in sheet1",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "XcxuSKkT333ZQRwT",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "7191458986",
+        "text": "==تذكير بموعدك في العيادة:\nرقم الموعد: {{ $('Filter').all()[$itemIndex]?.json?.Appointment_ID || $json.Appointment_ID }}\nالتاريخ: {{ $('Filter').all()[$itemIndex]?.json?.Date || $json.Date }}\nمن الساعة: {{ $('Filter').all()[$itemIndex]?.json?.Start_Time || $json.Start_Time }} إلى {{ $('Filter').all()[$itemIndex]?.json?.End_Time || $json.End_Time }}\nالدكتور: {{ $('Filter').all()[$itemIndex]?.json?.Doctor_ID || $json.Doctor_ID }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1248,
+        -48
+      ],
+      "id": "7fbf0e13-4080-46b0-bd51-830e143ba6b0",
+      "name": "Send a text message",
+      "webhookId": "8a7390af-3faf-42ac-8792-900cd10eee21",
+      "alwaysOutputData": false,
+      "credentials": {
+        "telegramApi": {
+          "id": "xGA5A0gGstGlMBnu",
+          "name": "Telegram account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo",
+          "mode": "list",
+          "cachedResultName": "Clinical Booking Followup",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 310557510,
+          "mode": "list",
+          "cachedResultName": "Message-Log",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1qv6aHG5cm-APRUQ0uTmwEMR0YmuMJFLmsCcM_tUI4Fo/edit#gid=310557510"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "CHANNEL": "telegram",
+            "STATUAS": "sent",
+            "MESSAGE_ID": "={{ $json.result.message_id }}",
+            "MESSAGE_type": "reminder",
+            "PATIENT_ID": "=​PATIENT_ID: ={{ $('Filter').all()[$itemIndex]?.json?.Patient_ID }}",
+            "APPOINTMENT": "=​APPOINTMENT: ={{ $('Filter').all()[$itemIndex]?.json?.Appointment_ID }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "MESSAGE_ID",
+              "displayName": "MESSAGE_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "PATIENT_ID",
+              "displayName": "PATIENT_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "APPOINTMENT",
+              "displayName": "APPOINTMENT",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "CHANNEL",
+              "displayName": "CHANNEL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "MESSAGE_type",
+              "displayName": "MESSAGE_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "STATUAS",
+              "displayName": "STATUAS",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1520,
+        -48
+      ],
+      "id": "8b667e67-ed03-412c-9819-a52ffe52f2d4",
+      "name": "Append row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "XcxuSKkT333ZQRwT",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "2e3faea6-947d-4918-92aa-5f5d2feb4268",
+              "leftValue": "={{ $json.Status }}",
+              "rightValue": "CONFIRMED",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        320,
+        0
+      ],
+      "id": "33dedd47-17cd-4ef7-af14-cf1dc743b2ae",
+      "name": "Filter"
+    },
+    {
+      "parameters": {
+        "jsCode": "const confirmed = $('Filter').all().map(i => i.json);\nconst loggedIds = new Set(\n  $items('Get row(s) in sheet') // أو اسم عقدة قراءة Message-Log عندك\n    .map(i => i.json.APPOINTMENT)\n    .filter(Boolean)\n);\n\nreturn confirmed\n  .filter(appt => !loggedIds.has(appt.Appointment_ID))\n  .map(appt => ({ json: appt }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        992,
+        -112
+      ],
+      "id": "9394638e-5232-4970-98c8-b8d0ce9d5f98",
+      "name": "Code in JavaScript2"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get row(s) in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s) in sheet": {
+      "main": [
+        [
+          {
+            "node": "Filter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Get row(s) in sheet1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s) in sheet1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a text message": {
+      "main": [
+        [
+          {
+            "node": "Append row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript2": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "5c534e02-ad1a-42e9-86d4-8422e8898b23",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "4b134d4d53cc64c9a0736acd5ecae31427097622267b3f6aeff72431bbf1a8ff"
+  },
+  "nodeGroups": [],
+  "id": "wIly9D6OuLwJYW50",
+  "tags": []
+}
